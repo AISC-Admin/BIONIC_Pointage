@@ -8,6 +8,7 @@ import Facturation from '../components/Facturation';
 import GaleriePhotos from '../components/GaleriePhotos';
 import TraducteurAdmin, { useLangueAdmin, SelecteurLangueAdmin } from '../components/TraducteurAdmin';
 import { POSTES_BOOK, estPosteBook } from '@/lib/postesBook';
+import { cleNom } from '@/lib/nomSalarie';
 
 const MOIS_LABELS = [
   'Janvier', 'Fevrier', 'Mars', 'Avril', 'Mai', 'Juin',
@@ -253,9 +254,14 @@ export default function AdminPage() {
     if (res.ok) chargerTout();
   }
 
-  async function ajouterEmploye(e) {
-    e.preventDefault();
+  const [empMessage, setEmpMessage] = useState(null);
+  const [fusionCible, setFusionCible] = useState({}); // cle nom -> id du compte garde
+  const [fusionEnCours, setFusionEnCours] = useState(false);
+
+  async function ajouterEmploye(e, forcer = false) {
+    e?.preventDefault?.();
     setAjoutEnCours(true);
+    setEmpMessage(null);
     try {
       const res = await fetch('/api/admin/employees', {
         method: 'POST',
@@ -264,18 +270,83 @@ export default function AdminPage() {
           nom: nouvNom,
           prenom: nouvPrenom,
           code: nouvCode,
-          taux_horaire: nouvTauxPerso
+          taux_horaire: nouvTauxPerso,
+          forcer
         })
       });
-      if (res.ok) {
-        setNouvNom('');
-        setNouvPrenom('');
-        setNouvCode('');
-        setNouvTauxPerso('');
-        chargerTout();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.code === 'doublon') {
+        const x = data.existant;
+        const ok = window.confirm(
+          `Un compte existe deja pour ${x.prenom || ''} ${x.nom} (${x.actif ? 'actif' : 'inactif'}). Pour un salarie qui revient, reactivez plutot ce compte (Activer + Reinitialiser le code) : il garde tout son historique. Creer quand meme un second compte (homonyme) ?`
+        );
+        if (ok) await ajouterEmploye(null, true);
+        else setEmpMessage({ type: 'error', texte: 'Compte non cree : reactivez le compte existant dans la liste ci-dessous.' });
+        return;
       }
+      if (!res.ok) {
+        setEmpMessage({ type: 'error', texte: data.erreur || 'Ajout impossible.' });
+        return;
+      }
+      setNouvNom('');
+      setNouvPrenom('');
+      setNouvCode('');
+      setNouvTauxPerso('');
+      chargerTout();
     } finally {
       setAjoutEnCours(false);
+    }
+  }
+
+  // Comptes en double : meme nom + prenom (salarie parti puis revenu).
+  function groupesDoublons() {
+    const groupes = new Map();
+    for (const e of employees) {
+      const cle = cleNom(e.nom, e.prenom);
+      if (!groupes.has(cle)) groupes.set(cle, []);
+      groupes.get(cle).push(e);
+    }
+    return [...groupes.entries()].filter(([, liste]) => liste.length > 1);
+  }
+
+  // Compte garde par defaut : le compte actif le plus recent.
+  function cibleParDefaut(liste) {
+    const tries = [...liste].sort(
+      (a, b) => Number(b.actif) - Number(a.actif) || String(b.created_at).localeCompare(String(a.created_at))
+    );
+    return tries[0].id;
+  }
+
+  async function fusionner(cle, liste) {
+    const cibleId = Number(fusionCible[cle] ?? cibleParDefaut(liste));
+    const cible = liste.find((x) => x.id === cibleId);
+    const autres = liste.filter((x) => x.id !== cibleId);
+    const nom = `${cible.prenom || ''} ${cible.nom}`.trim();
+    const ok = window.confirm(
+      `Fusionner les ${liste.length} comptes de ${nom} ? Toutes les vacations et tout le planning seront regroupes sur le compte garde, qui conserve son code de connexion. Les autres comptes seront supprimes.`
+    );
+    if (!ok) return;
+    setFusionEnCours(true);
+    setEmpMessage(null);
+    try {
+      let vacations = 0;
+      for (const a of autres) {
+        const res = await fetch(`/api/admin/employees/${cibleId}/fusionner`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source_id: a.id })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setEmpMessage({ type: 'error', texte: d.erreur || 'Fusion impossible.' });
+          return;
+        }
+        vacations += d.vacations || 0;
+      }
+      setEmpMessage({ type: 'success', texte: `Comptes de ${nom} fusionnes : ${vacations} vacation(s) regroupee(s).` });
+      await chargerTout();
+    } finally {
+      setFusionEnCours(false);
     }
   }
 
@@ -683,7 +754,7 @@ export default function AdminPage() {
             <button
               className="btn btn-secondary btn-sm"
               onClick={() => setMois((m) => decalerMois(m, 1))}
-              disabled={mois >= moisCourant()}
+              disabled={mois >= decalerMois(moisCourant(), 12)}
             >
               &rarr;
             </button>
@@ -893,6 +964,52 @@ export default function AdminPage() {
 
         {onglet === 'employees' && (
           <div className="card">
+            {groupesDoublons().length > 0 && (
+              <div className="entry" style={{ marginBottom: 18, borderColor: 'var(--warning)', background: 'var(--warning-bg)' }}>
+                <div style={{ fontWeight: 700, marginBottom: 4 }}>Comptes en double a fusionner</div>
+                <div className="small muted" style={{ marginBottom: 12 }}>
+                  Ces salaries ont plusieurs comptes (meme nom et prenom), par exemple apres un depart puis un retour. Leur
+                  espace salarie n&apos;affiche alors qu&apos;une partie de leur historique. Choisissez le compte a garder (il
+                  conserve son code de connexion), puis fusionnez.
+                </div>
+                {groupesDoublons().map(([cle, liste]) => {
+                  const choisi = Number(fusionCible[cle] ?? cibleParDefaut(liste));
+                  return (
+                    <div key={cle} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 12, marginBottom: 10 }}>
+                      <div style={{ fontWeight: 600, marginBottom: 8 }}>
+                        {liste[0].prenom ? `${liste[0].prenom} ${liste[0].nom}` : liste[0].nom} &middot; {liste.length} comptes
+                      </div>
+                      {liste.map((x) => (
+                        <label
+                          key={x.id}
+                          style={{ display: 'flex', alignItems: 'center', gap: 10, textTransform: 'none', letterSpacing: 0, fontSize: 13.5, fontWeight: 500, color: 'var(--text)', cursor: 'pointer', marginBottom: 6 }}
+                        >
+                          <input
+                            type="radio"
+                            name={`fusion-${cle}`}
+                            checked={choisi === x.id}
+                            onChange={() => setFusionCible((c) => ({ ...c, [cle]: x.id }))}
+                          />
+                          <span className={`pill ${x.actif ? 'pill-success' : 'pill-danger'}`}>{x.actif ? 'Actif' : 'Inactif'}</span>
+                          <span>
+                            Cree le {formatDateFr(x.created_at)} &middot; {x.nb_vacations || 0} vacation(s)
+                            {x.derniere_vacation && <> &middot; derniere le {formatDateFr(x.derniere_vacation)}</>}
+                            {x.date_sortie && <> &middot; sortie {formatDateFr(x.date_sortie)}</>}
+                          </span>
+                          {choisi === x.id && <span className="pill pill-info">Compte garde</span>}
+                        </label>
+                      ))}
+                      <button className="btn btn-primary btn-sm" style={{ marginTop: 6 }} disabled={fusionEnCours} onClick={() => fusionner(cle, liste)}>
+                        {fusionEnCours ? 'Fusion...' : 'Fusionner ces comptes'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {empMessage && (
+              <div className={`alert ${empMessage.type === 'error' ? 'alert-error' : 'alert-success'}`}>{empMessage.texte}</div>
+            )}
             <div className="card-title">Ajouter un salarie</div>
             <form onSubmit={ajouterEmploye}>
               <div className="row">

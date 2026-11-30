@@ -383,7 +383,9 @@ export default function BaseSalaries({ postes = [], onSalarieCree }) {
     onSalarieCree?.();
     setMessage({
       type: 'success',
-      texte: `${f.prenom || ''} ${f.nom} est maintenant salarie. Identifiants de pointage : nom « ${f.nom} », code « ${String(code).trim()} ».`
+      texte: data.reactive
+        ? `${f.prenom || ''} ${f.nom} avait deja un compte : il a ete reactive avec tout son historique. Identifiants de pointage : nom « ${f.nom} », code « ${String(code).trim()} ».`
+        : `${f.prenom || ''} ${f.nom} est maintenant salarie. Identifiants de pointage : nom « ${f.nom} », code « ${String(code).trim()} ».`
     });
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }

@@ -309,7 +309,7 @@ export default function EmployeePage() {
             <button
               className="btn btn-secondary btn-sm"
               onClick={() => setMois((m) => decalerMois(m, 1))}
-              disabled={mois >= moisCourant()}
+              disabled={mois >= decalerMois(moisCourant(), 12)}
               aria-label={t('monthNext')}
               title={t('monthNext')}
             >

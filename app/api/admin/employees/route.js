@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { sql, ensureSchema } from '@/lib/db';
 import { requireAdminSession } from '@/lib/auth';
 import { ensureBaseSalariesSchema } from '@/lib/baseSalaries';
+import { trouverHomonymes } from '@/lib/employes';
 
 export async function GET() {
   const session = await requireAdminSession();
@@ -22,7 +23,9 @@ export async function GET() {
            to_char(e.date_entree, 'YYYY-MM-DD') AS date_entree,
            to_char(e.date_sortie, 'YYYY-MM-DD') AS date_sortie,
            f.id AS fiche_id, f.poste AS fiche_poste, f.photo_url AS fiche_photo_url,
-           (SELECT COUNT(*)::int FROM base_salaries_photos p WHERE p.fiche_id = f.id) AS nb_photos
+           (SELECT COUNT(*)::int FROM base_salaries_photos p WHERE p.fiche_id = f.id) AS nb_photos,
+           (SELECT COUNT(*)::int FROM shifts s WHERE s.employee_id = e.id) AS nb_vacations,
+           (SELECT to_char(MAX(s.shift_date), 'YYYY-MM-DD') FROM shifts s WHERE s.employee_id = e.id) AS derniere_vacation
     FROM employees e
     LEFT JOIN LATERAL (
       SELECT id, poste, photo_url FROM base_salaries b WHERE b.employee_id = e.id ORDER BY b.id LIMIT 1
@@ -37,7 +40,7 @@ export async function POST(request) {
   if (!session) return NextResponse.json({ erreur: 'Acces refuse.' }, { status: 403 });
   await ensureSchema();
 
-  const { nom, prenom, code, taux_horaire } = await request.json();
+  const { nom, prenom, code, taux_horaire, forcer } = await request.json();
   if (!nom || !code) {
     return NextResponse.json({ erreur: 'Nom et code requis.' }, { status: 400 });
   }
@@ -50,6 +53,22 @@ export async function POST(request) {
       : null;
   if (tauxPersonnel !== null && (Number.isNaN(tauxPersonnel) || tauxPersonnel <= 0)) {
     return NextResponse.json({ erreur: 'Le taux horaire doit etre un nombre positif.' }, { status: 400 });
+  }
+
+  // Salarie deja connu (parti puis revenu) : on ne cree pas de second compte,
+  // sauf si le responsable confirme qu'il s'agit d'un homonyme.
+  if (!forcer) {
+    const homonymes = await trouverHomonymes(nom, prenom);
+    if (homonymes.length > 0) {
+      return NextResponse.json(
+        {
+          erreur: 'Un compte existe deja pour ce salarie.',
+          code: 'doublon',
+          existant: homonymes[0]
+        },
+        { status: 409 }
+      );
+    }
   }
 
   const codeHash = await bcrypt.hash(String(code).trim(), 10);
