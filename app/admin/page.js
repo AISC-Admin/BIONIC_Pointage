@@ -393,6 +393,69 @@ export default function AdminPage() {
     }
   }
 
+  // Fusion manuelle de deux comptes dont les noms different (ex. nom abrege
+  // "MISTSEN." et nom complet "MISTSENKO").
+  // { id: compte de la ligne, autreId, garderId, nomDe } (nomDe : id du
+  // compte dont on garde le nom et le prenom)
+  const [fusionManuelle, setFusionManuelle] = useState(null);
+
+  function nomComplet(x) {
+    return x ? `${x.prenom || ''} ${x.nom}`.trim() : '';
+  }
+
+  function choisirAutreCompte(autreId) {
+    setFusionManuelle((f) => {
+      const a = employees.find((x) => x.id === f.id);
+      const b = employees.find((x) => x.id === Number(autreId));
+      if (!b) return { ...f, autreId: '', garderId: null, nomDe: null };
+      const garderId = cibleParDefaut([a, b]);
+      // Par defaut on garde le nom le plus long (le plus complet).
+      const nomDe = nomComplet(b).length > nomComplet(a).length ? b.id : a.id;
+      return { ...f, autreId: b.id, garderId, nomDe };
+    });
+  }
+
+  async function fusionnerManuellement() {
+    const f = fusionManuelle;
+    if (!f?.autreId) return;
+    const cible = employees.find((x) => x.id === f.garderId);
+    const source = employees.find((x) => x.id === (f.garderId === f.id ? f.autreId : f.id));
+    const nomSource = employees.find((x) => x.id === f.nomDe) || cible;
+    const ok = window.confirm(
+      `Fusionner ${nomComplet(source)} dans ${nomComplet(cible)} ? Toutes les vacations et tout le planning seront regroupes sur le compte garde, qui conserve son code de connexion. L'autre compte sera supprime. Nom conserve : ${nomComplet(nomSource)}.`
+    );
+    if (!ok) return;
+    setFusionEnCours(true);
+    setEmpMessage(null);
+    try {
+      const res = await fetch(`/api/admin/employees/${cible.id}/fusionner`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source_id: source.id })
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEmpMessage({ type: 'error', texte: d.erreur || 'Fusion impossible.' });
+        return;
+      }
+      if (nomSource.id !== cible.id) {
+        await fetch(`/api/admin/employees/${cible.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nom: nomSource.nom, prenom: nomSource.prenom || '' })
+        });
+      }
+      setEmpMessage({
+        type: 'success',
+        texte: `Comptes de ${nomComplet(nomSource)} fusionnes : ${d.vacations || 0} vacation(s) regroupee(s).`
+      });
+      setFusionManuelle(null);
+      await chargerTout();
+    } finally {
+      setFusionEnCours(false);
+    }
+  }
+
   async function toggleEmployeActif(id, actif) {
     await fetch(`/api/admin/employees/${id}`, {
       method: 'PATCH',
@@ -1180,6 +1243,12 @@ export default function AdminPage() {
                             {bookOuvert === e.id ? 'Fermer le book' : `Book photos${e.nb_photos ? ` (${e.nb_photos})` : ''}`}
                           </button>
                         )}
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setFusionManuelle(fusionManuelle?.id === e.id ? null : { id: e.id, autreId: '', garderId: null, nomDe: null })}
+                        >
+                          {fusionManuelle?.id === e.id ? 'Fermer' : 'Fusionner avec...'}
+                        </button>
                         <button className="btn btn-secondary btn-sm" onClick={() => ouvrirEditionNom(e)}>
                           {editionOuverte === e.id ? 'Fermer' : 'Corriger le nom'}
                         </button>
@@ -1194,6 +1263,68 @@ export default function AdminPage() {
                         </button>
                       </div>
                     </div>
+                    {fusionManuelle?.id === e.id && (
+                      <div className="entry" style={{ marginBottom: 10 }}>
+                        <div style={{ fontWeight: 600, marginBottom: 8 }}>Fusionner {nomComplet(e)} avec un autre compte</div>
+                        <div className="field">
+                          <label>Autre compte (meme personne)</label>
+                          <select value={fusionManuelle.autreId} onChange={(ev) => choisirAutreCompte(ev.target.value)}>
+                            <option value="">Choisir le compte en double...</option>
+                            {employees
+                              .filter((x) => x.id !== e.id)
+                              .map((x) => (
+                                <option key={x.id} value={x.id}>
+                                  {nomComplet(x)} ({x.actif ? 'actif' : 'inactif'}, {x.nb_vacations || 0} vacation(s))
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                        {fusionManuelle.autreId !== '' &&
+                          (() => {
+                            const paire = [e, employees.find((x) => x.id === fusionManuelle.autreId)].filter(Boolean);
+                            const style = { display: 'flex', alignItems: 'center', gap: 10, textTransform: 'none', letterSpacing: 0, fontSize: 13.5, fontWeight: 500, color: 'var(--text)', cursor: 'pointer', marginBottom: 6 };
+                            return (
+                              <>
+                                <div className="field">
+                                  <label>Compte a garder (son code de connexion est conserve)</label>
+                                  {paire.map((x) => (
+                                    <label key={x.id} style={style}>
+                                      <input
+                                        type="radio"
+                                        name={`garder-${e.id}`}
+                                        checked={fusionManuelle.garderId === x.id}
+                                        onChange={() => setFusionManuelle((f) => ({ ...f, garderId: x.id }))}
+                                      />
+                                      <span className={`pill ${x.actif ? 'pill-success' : 'pill-danger'}`}>{x.actif ? 'Actif' : 'Inactif'}</span>
+                                      <span>
+                                        {nomComplet(x)} &middot; {x.nb_vacations || 0} vacation(s)
+                                        {x.derniere_vacation && <> &middot; derniere le {formatDateFr(x.derniere_vacation)}</>}
+                                      </span>
+                                    </label>
+                                  ))}
+                                </div>
+                                <div className="field">
+                                  <label>Nom a conserver</label>
+                                  {paire.map((x) => (
+                                    <label key={x.id} style={style}>
+                                      <input
+                                        type="radio"
+                                        name={`nom-${e.id}`}
+                                        checked={fusionManuelle.nomDe === x.id}
+                                        onChange={() => setFusionManuelle((f) => ({ ...f, nomDe: x.id }))}
+                                      />
+                                      <span>{nomComplet(x)}</span>
+                                    </label>
+                                  ))}
+                                </div>
+                                <button className="btn btn-primary btn-sm" disabled={fusionEnCours} onClick={fusionnerManuellement}>
+                                  {fusionEnCours ? 'Fusion...' : 'Fusionner les deux comptes'}
+                                </button>
+                              </>
+                            );
+                          })()}
+                      </div>
+                    )}
                     {bookOuvert === e.id && (
                       <div className="entry" style={{ marginBottom: 10 }}>
                         {e.fiche_id ? (
