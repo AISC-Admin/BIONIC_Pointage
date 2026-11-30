@@ -17,14 +17,14 @@ export async function GET(request) {
 
   const { rows } = await sql`
     SELECT p.id, to_char(p.planning_date, 'YYYY-MM-DD') AS planning_date,
-           p.heure_debut, p.heure_fin, p.note,
+           p.heure_debut, p.heure_fin, p.note, p.type,
            st.nom AS site, po.nom AS poste
     FROM planning_entries p
-    JOIN sites st ON st.id = p.site_id
+    LEFT JOIN sites st ON st.id = p.site_id
     LEFT JOIN postes po ON po.id = p.poste_id
     WHERE p.employee_id = ${session.employeeId}
       AND to_char(p.planning_date, 'YYYY-MM') = ${mois}
-    ORDER BY p.planning_date, p.heure_debut;
+    ORDER BY p.planning_date, p.heure_debut NULLS FIRST;
   `;
 
   return NextResponse.json({ mois, planning: rows });

@@ -50,6 +50,7 @@ const DICTIONNAIRE = {
     deleteTitle: 'Supprimer',
     planningTitle: (mois) => `Votre planning — ${mois}`,
     planningEmptyState: 'Aucun planning envoye pour ce mois.',
+    restDay: 'Repos',
     errors: {
       missing_fields: 'Nom et code requis.',
       invalid_credentials: 'Nom ou code incorrect.',
@@ -97,6 +98,7 @@ const DICTIONNAIRE = {
     deleteTitle: 'Delete',
     planningTitle: (mois) => `Your schedule — ${mois}`,
     planningEmptyState: 'No schedule sent for this month.',
+    restDay: 'Day off',
     errors: {
       missing_fields: 'Last name and code are required.',
       invalid_credentials: 'Incorrect last name or code.',
@@ -144,6 +146,7 @@ const DICTIONNAIRE = {
     deleteTitle: 'Kustuta',
     planningTitle: (mois) => `Sinu tööplaan — ${mois}`,
     planningEmptyState: 'Sel kuul ei ole tööplaani saadetud.',
+    restDay: 'Puhkepäev',
     errors: {
       missing_fields: 'Perekonnanimi ja kood on kohustuslikud.',
       invalid_credentials: 'Vale perekonnanimi või kood.',
@@ -191,6 +194,7 @@ const DICTIONNAIRE = {
     deleteTitle: 'Eliminar',
     planningTitle: (mois) => `Tu horario previsto — ${mois}`,
     planningEmptyState: 'No se ha enviado ningún horario para este mes.',
+    restDay: 'Descanso',
     errors: {
       missing_fields: 'El apellido y el código son obligatorios.',
       invalid_credentials: 'Apellido o código incorrecto.',

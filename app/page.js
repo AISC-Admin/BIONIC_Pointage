@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Brand, CompassRose } from './components/Brand';
 import { LANGUES, LOCALES, traduire, traduireErreur, pluriel } from './i18n';
 
@@ -77,6 +77,10 @@ export default function EmployeePage() {
   const [gains, setGains] = useState(null);
   const [vacations, setVacations] = useState([]);
   const [planning, setPlanning] = useState([]);
+  // Mois affiche dans la carte Planning (peut avancer seul, pour voir le
+  // planning du mois prochain sans changer le reste de la page).
+  const [moisPlanning, setMoisPlanning] = useState(moisCourant());
+  const derniereDemande = useRef(0);
   const [options, setOptions] = useState({ sites: [], postes: [] });
 
   // --- formulaire de saisie ---
@@ -116,21 +120,42 @@ export default function EmployeePage() {
   }, [chargerSession]);
 
   const chargerDonnees = useCallback(async (moisCible) => {
-    const [rGains, rVac, rOpt, rPlanning] = await Promise.all([
+    const demande = ++derniereDemande.current;
+    const [rGains, rVac, rOpt] = await Promise.all([
       fetch(`/api/me/earnings?mois=${moisCible}`),
       fetch(`/api/me/shifts?mois=${moisCible}`),
-      fetch('/api/options'),
-      fetch(`/api/me/planning?mois=${moisCible}`)
+      fetch('/api/options')
     ]);
+    // Reponse d'un mois precedent arrivee en retard : on l'ignore.
+    if (demande !== derniereDemande.current) return;
     if (rGains.ok) setGains(await rGains.json());
     if (rVac.ok) setVacations((await rVac.json()).vacations);
     if (rOpt.ok) setOptions(await rOpt.json());
-    if (rPlanning.ok) setPlanning((await rPlanning.json()).planning);
   }, []);
 
   useEffect(() => {
     if (moi) chargerDonnees(mois);
   }, [moi, mois, chargerDonnees]);
+
+  // La carte Planning suit le mois choisi en haut de page...
+  useEffect(() => {
+    setMoisPlanning(mois);
+  }, [mois]);
+
+  // ...et charge son propre mois (ignore les reponses perimees).
+  useEffect(() => {
+    if (!moi) return undefined;
+    let actuel = true;
+    fetch(`/api/me/planning?mois=${moisPlanning}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (actuel && d) setPlanning(d.planning);
+      })
+      .catch(() => {});
+    return () => {
+      actuel = false;
+    };
+  }, [moi, moisPlanning]);
 
   async function connexion(e) {
     e.preventDefault();
@@ -319,7 +344,30 @@ export default function EmployeePage() {
         </div>
 
         <div className="card">
-          <div className="card-title">{t('planningTitle')(libelleMois(mois, locale))}</div>
+          <div className="flex-between" style={{ marginBottom: 14 }}>
+            <div className="card-title" style={{ margin: 0 }}>
+              {t('planningTitle')(libelleMois(moisPlanning, locale))}
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setMoisPlanning((m) => decalerMois(m, -1))}
+                aria-label={t('monthPrev')}
+                title={t('monthPrev')}
+              >
+                &larr;
+              </button>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setMoisPlanning((m) => decalerMois(m, 1))}
+                disabled={moisPlanning >= decalerMois(moisCourant(), 12)}
+                aria-label={t('monthNext')}
+                title={t('monthNext')}
+              >
+                &rarr;
+              </button>
+            </div>
+          </div>
           {planning.length === 0 ? (
             <div className="empty-state">{t('planningEmptyState')}</div>
           ) : (
@@ -328,12 +376,19 @@ export default function EmployeePage() {
                 <div className="list-row" key={p.id}>
                   <div className="list-row-main">
                     <div className="list-row-title">
-                      {formatDate(p.planning_date, locale)} &middot; {p.site}
+                      {formatDate(p.planning_date, locale)} &middot;{' '}
+                      {p.type === 'repos' ? <span className="pill pill-info">{t('restDay')}</span> : p.site}
                     </div>
                     <div className="list-row-sub">
-                      {p.poste && `${p.poste} · `}
-                      {p.heure_debut}&ndash;{p.heure_fin}
-                      {p.note && ` · ${p.note}`}
+                      {p.type === 'repos' ? (
+                        p.note || t('restDay')
+                      ) : (
+                        <>
+                          {p.poste && `${p.poste} · `}
+                          {p.heure_debut}&ndash;{p.heure_fin}
+                          {p.note && ` · ${p.note}`}
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>

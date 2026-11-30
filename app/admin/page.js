@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Brand } from '../components/Brand';
 import BaseSalaries from '../components/BaseSalaries';
 import BaseClients from '../components/BaseClients';
@@ -9,6 +9,7 @@ import GaleriePhotos from '../components/GaleriePhotos';
 import TraducteurAdmin, { useLangueAdmin, SelecteurLangueAdmin } from '../components/TraducteurAdmin';
 import { POSTES_BOOK, estPosteBook } from '@/lib/postesBook';
 import { cleNom } from '@/lib/nomSalarie';
+import { JOURS_SEMAINE, datesRecurrentes, bornesMois } from '@/lib/planningRecurrence';
 
 const MOIS_LABELS = [
   'Janvier', 'Fevrier', 'Mars', 'Avril', 'Mai', 'Juin',
@@ -56,8 +57,45 @@ const ANOMALIE_LABELS = {
   depassement_170h: 'Depassement 170h/mois'
 };
 
-function planEntreeVide() {
-  return { date: '', site_id: '', poste_id: '', heure_debut: '', heure_fin: '', note: '' };
+// Total des heures prevues au planning (creneaux "HH:MM"-"HH:MM", un
+// creneau de nuit qui finit le lendemain est compte correctement).
+function heuresPlanifiees(entrees) {
+  let total = 0;
+  for (const p of entrees || []) {
+    if (!p.heure_debut || !p.heure_fin) continue;
+    const [h1, m1] = p.heure_debut.split(':').map(Number);
+    const [h2, m2] = p.heure_fin.split(':').map(Number);
+    let minutes = h2 * 60 + m2 - (h1 * 60 + m1);
+    if (minutes <= 0) minutes += 24 * 60;
+    total += minutes / 60;
+  }
+  return Math.round(total * 100) / 100;
+}
+
+// type : 'travail' ou 'repos' ; recurrence : 'unique' (une date) ou
+// 'hebdo' (les jours de semaine coches, entre "du" et "au").
+function planEntreeVide(mois) {
+  const { du, au } = bornesMois(mois || moisCourant());
+  return {
+    date: '',
+    site_id: '',
+    poste_id: '',
+    heure_debut: '',
+    heure_fin: '',
+    note: '',
+    type: 'travail',
+    recurrence: 'unique',
+    jours: [],
+    du,
+    au
+  };
+}
+
+// Dates couvertes par un creneau du formulaire (une seule, ou toutes celles
+// de la recurrence hebdomadaire).
+function datesDuCreneau(pe) {
+  if (pe.recurrence === 'hebdo') return datesRecurrentes(pe.du, pe.au, pe.jours);
+  return pe.date ? [pe.date] : [];
 }
 
 export default function AdminPage() {
@@ -81,10 +119,13 @@ export default function AdminPage() {
   const [planning, setPlanning] = useState([]);
   const [anomalies, setAnomalies] = useState([]);
 
+  // Numero de la derniere demande de chargement : une reponse arrivee en
+  // retard (mois precedent) ne doit pas ecraser celle du mois affiche.
+  const derniereDemande = useRef(0);
+
   const verifierSession = useCallback(async () => {
     const res = await fetch(`/api/admin/summary?mois=${moisCourant()}`);
     setConnecte(res.ok);
-    if (res.ok) setSummary(await res.json());
     setChargement(false);
   }, []);
 
@@ -93,6 +134,7 @@ export default function AdminPage() {
   }, [verifierSession]);
 
   const chargerTout = useCallback(async () => {
+    const demande = ++derniereDemande.current;
     const params = new URLSearchParams({ mois });
     if (filtreEmploye) params.set('employee_id', filtreEmploye);
     if (filtreSite) params.set('site_id', filtreSite);
@@ -106,6 +148,7 @@ export default function AdminPage() {
       fetch(`/api/admin/planning?mois=${mois}`),
       fetch(`/api/admin/anomalies?mois=${mois}`)
     ]);
+    if (demande !== derniereDemande.current) return; // un autre mois a ete demande entre-temps
     if (rSummary.ok) setSummary(await rSummary.json());
     if (rVac.ok) setVacations((await rVac.json()).vacations);
     if (rEmp.ok) setEmployees((await rEmp.json()).employees);
@@ -596,7 +639,7 @@ export default function AdminPage() {
   }
 
   function ajouterPlanEntree() {
-    setPlanEntrees((prev) => (prev.length >= 31 ? prev : [...prev, planEntreeVide()]));
+    setPlanEntrees((prev) => (prev.length >= 31 ? prev : [...prev, planEntreeVide(mois)]));
   }
 
   function retirerPlanEntree(index) {
@@ -610,22 +653,36 @@ export default function AdminPage() {
       setPlanMessage({ type: 'error', texte: 'Choisissez au moins un salarie.' });
       return;
     }
+    // Recurrences depliees en une entree par date.
+    const entries = [];
+    for (const [i, pe] of planEntrees.entries()) {
+      const dates = datesDuCreneau(pe);
+      if (pe.recurrence === 'hebdo' && pe.jours.length === 0) {
+        setPlanMessage({ type: 'error', texte: `Creneau ${i + 1} : cochez au moins un jour de la semaine.` });
+        return;
+      }
+      if (dates.length === 0) {
+        setPlanMessage({ type: 'error', texte: `Creneau ${i + 1} : aucune date (verifiez la periode).` });
+        return;
+      }
+      for (const date of dates) {
+        entries.push({
+          date,
+          type: pe.type,
+          siteId: pe.type === 'repos' ? null : pe.site_id,
+          posteId: pe.type === 'repos' ? null : pe.poste_id || null,
+          heureDebut: pe.type === 'repos' ? null : pe.heure_debut,
+          heureFin: pe.type === 'repos' ? null : pe.heure_fin,
+          note: pe.note
+        });
+      }
+    }
     setPlanEnvoiEnCours(true);
     try {
       const res = await fetch('/api/admin/planning', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          employeeIds: planEmployeIds,
-          entries: planEntrees.map((pe) => ({
-            date: pe.date,
-            siteId: pe.site_id,
-            posteId: pe.poste_id || null,
-            heureDebut: pe.heure_debut,
-            heureFin: pe.heure_fin,
-            note: pe.note
-          }))
-        })
+        body: JSON.stringify({ employeeIds: planEmployeIds, entries })
       });
       const data = await res.json();
       if (!res.ok) {
@@ -633,7 +690,7 @@ export default function AdminPage() {
         return;
       }
       setPlanMessage({ type: 'success', texte: `Planning envoye : ${data.creees} creneau(x) cree(s).` });
-      setPlanEntrees([planEntreeVide()]);
+      setPlanEntrees([planEntreeVide(mois)]);
       setPlanEmployeIds([]);
       chargerTout();
     } finally {
@@ -664,6 +721,9 @@ export default function AdminPage() {
     }
     return Array.from(groupes.values());
   }
+
+  // Resume du mois affiche uniquement (jamais celui d'un autre mois).
+  const resume = summary && summary.mois === mois ? summary : null;
 
   if (chargement) {
     return (
@@ -772,15 +832,20 @@ export default function AdminPage() {
         <div className="stat-grid">
           <div className="stat">
             <div className="stat-label">Heures ({libelleMois(mois)})</div>
-            <div className="stat-value">{(summary?.totalGeneral?.heures || 0).toFixed(1)} h</div>
+            <div className="stat-value">{(resume?.totalGeneral?.heures || 0).toFixed(1)} h</div>
+            {heuresPlanifiees(planning) > 0 && (
+              <div className="muted small" style={{ marginTop: 4 }}>
+                Prevu au planning : {heuresPlanifiees(planning).toFixed(1)} h
+              </div>
+            )}
           </div>
           <div className="stat">
             <div className="stat-label">Montant total</div>
-            <div className="stat-value accent">{formatEuros(summary?.totalGeneral?.montant)}</div>
+            <div className="stat-value accent">{formatEuros(resume?.totalGeneral?.montant)}</div>
           </div>
           <div className="stat">
             <div className="stat-label">Salaries actifs</div>
-            <div className="stat-value">{summary?.parEmploye?.length || 0}</div>
+            <div className="stat-value">{resume?.parEmploye?.length || 0}</div>
           </div>
         </div>
 
@@ -799,7 +864,7 @@ export default function AdminPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {(summary?.parEmploye || []).map((e) => (
+                    {(resume?.parEmploye || []).map((e) => (
                       <tr key={e.employeeId}>
                         <td>{e.prenom ? `${e.prenom} ${e.nom}` : e.nom}</td>
                         <td>{e.nbVacations}</td>
@@ -814,11 +879,11 @@ export default function AdminPage() {
 
             <div className="card">
               <div className="card-title">Recap par site</div>
-              {(summary?.parSite || []).length === 0 ? (
+              {(resume?.parSite || []).length === 0 ? (
                 <div className="empty-state">Aucune vacation enregistree ce mois-ci.</div>
               ) : (
                 <div className="scroll-zone">
-                {(summary?.parSite || []).map((site) => (
+                {(resume?.parSite || []).map((site) => (
                   <div key={site.siteId} style={{ marginBottom: 18 }}>
                     <div className="flex-between" style={{ marginBottom: 8 }}>
                       <div style={{ fontWeight: 600 }}>{site.nom}</div>
@@ -1580,68 +1645,147 @@ export default function AdminPage() {
                     </div>
                     <div className="row">
                       <div className="field">
-                        <label>Date</label>
-                        <input
-                          type="date"
-                          value={pe.date}
-                          onChange={(ev) => majPlanEntree(index, 'date', ev.target.value)}
-                          required
-                        />
+                        <label>Type</label>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          {[
+                            ['travail', 'Travail'],
+                            ['repos', 'Repos']
+                          ].map(([v, l]) => (
+                            <button
+                              key={v}
+                              type="button"
+                              className={`btn btn-sm ${pe.type === v ? 'btn-primary' : 'btn-secondary'}`}
+                              onClick={() => majPlanEntree(index, 'type', v)}
+                            >
+                              {l}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                       <div className="field">
-                        <label>Site</label>
-                        <select
-                          value={pe.site_id}
-                          onChange={(ev) => majPlanEntree(index, 'site_id', ev.target.value)}
-                          required
-                        >
-                          <option value="">Choisir un site</option>
-                          {sites.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.nom}
-                            </option>
-                          ))}
+                        <label>Repetition</label>
+                        <select value={pe.recurrence} onChange={(ev) => majPlanEntree(index, 'recurrence', ev.target.value)}>
+                          <option value="unique">Une seule date</option>
+                          <option value="hebdo">Chaque semaine (jours choisis)</option>
                         </select>
                       </div>
-                      <div className="field">
-                        <label>Poste (optionnel)</label>
-                        <select
-                          value={pe.poste_id}
-                          onChange={(ev) => majPlanEntree(index, 'poste_id', ev.target.value)}
-                        >
-                          <option value="">-</option>
-                          {postes.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.nom}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      {pe.recurrence === 'unique' && (
+                        <div className="field">
+                          <label>Date</label>
+                          <input
+                            type="date"
+                            value={pe.date}
+                            onChange={(ev) => majPlanEntree(index, 'date', ev.target.value)}
+                            required
+                          />
+                        </div>
+                      )}
                     </div>
+                    {pe.recurrence === 'hebdo' && (
+                      <>
+                        <div className="field">
+                          <label>Jours de la semaine</label>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {JOURS_SEMAINE.map((j) => {
+                              const coche = pe.jours.includes(j.n);
+                              return (
+                                <button
+                                  key={j.n}
+                                  type="button"
+                                  className={`btn btn-sm ${coche ? 'btn-primary' : 'btn-secondary'}`}
+                                  style={{ minWidth: 52 }}
+                                  onClick={() =>
+                                    majPlanEntree(
+                                      index,
+                                      'jours',
+                                      coche ? pe.jours.filter((x) => x !== j.n) : [...pe.jours, j.n].sort()
+                                    )
+                                  }
+                                >
+                                  {j.court}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="row">
+                          <div className="field">
+                            <label>Du</label>
+                            <input type="date" value={pe.du} onChange={(ev) => majPlanEntree(index, 'du', ev.target.value)} required />
+                          </div>
+                          <div className="field">
+                            <label>Au</label>
+                            <input type="date" value={pe.au} onChange={(ev) => majPlanEntree(index, 'au', ev.target.value)} required />
+                          </div>
+                          <div className="field" style={{ display: 'flex', alignItems: 'flex-end' }}>
+                            <div className="small muted" style={{ paddingBottom: 12 }}>
+                              {datesDuCreneau(pe).length} date(s) generee(s)
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                    {pe.type === 'travail' && (
+                      <div className="row">
+                        <div className="field">
+                          <label>Site</label>
+                          <select
+                            value={pe.site_id}
+                            onChange={(ev) => majPlanEntree(index, 'site_id', ev.target.value)}
+                            required
+                          >
+                            <option value="">Choisir un site</option>
+                            {sites.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.nom}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="field">
+                          <label>Poste (optionnel)</label>
+                          <select
+                            value={pe.poste_id}
+                            onChange={(ev) => majPlanEntree(index, 'poste_id', ev.target.value)}
+                          >
+                            <option value="">-</option>
+                            {postes.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.nom}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
                     <div className="row">
-                      <div className="field">
-                        <label>Debut</label>
-                        <input
-                          type="time"
-                          value={pe.heure_debut}
-                          onChange={(ev) => majPlanEntree(index, 'heure_debut', ev.target.value)}
-                          required
-                        />
-                      </div>
-                      <div className="field">
-                        <label>Fin</label>
-                        <input
-                          type="time"
-                          value={pe.heure_fin}
-                          onChange={(ev) => majPlanEntree(index, 'heure_fin', ev.target.value)}
-                          required
-                        />
-                      </div>
+                      {pe.type === 'travail' && (
+                        <>
+                          <div className="field">
+                            <label>Debut</label>
+                            <input
+                              type="time"
+                              value={pe.heure_debut}
+                              onChange={(ev) => majPlanEntree(index, 'heure_debut', ev.target.value)}
+                              required
+                            />
+                          </div>
+                          <div className="field">
+                            <label>Fin</label>
+                            <input
+                              type="time"
+                              value={pe.heure_fin}
+                              onChange={(ev) => majPlanEntree(index, 'heure_fin', ev.target.value)}
+                              required
+                            />
+                          </div>
+                        </>
+                      )}
                       <div className="field">
                         <label>Note (optionnel)</label>
                         <input
                           type="text"
-                          placeholder="Ex. apporter badge"
+                          placeholder={pe.type === 'repos' ? 'Ex. conge, repos hebdomadaire' : 'Ex. apporter badge'}
                           value={pe.note}
                           onChange={(ev) => majPlanEntree(index, 'note', ev.target.value)}
                         />
@@ -1654,7 +1798,9 @@ export default function AdminPage() {
                   <button type="button" className="btn btn-secondary btn-sm" onClick={ajouterPlanEntree}>
                     + Ajouter un creneau
                   </button>
-                  <span className="small muted">{planEntrees.length} creneau(x) &times; {planEmployeIds.length} salarie(s)</span>
+                  <span className="small muted">
+                    {planEntrees.reduce((n, pe) => n + datesDuCreneau(pe).length, 0)} creneau(x) &times; {planEmployeIds.length} salarie(s)
+                  </span>
                 </div>
 
                 <button className="btn btn-primary btn-block" type="submit" disabled={planEnvoiEnCours}>
@@ -1697,12 +1843,18 @@ export default function AdminPage() {
                                 day: '2-digit',
                                 month: 'short'
                               })}{' '}
-                              &middot; {p.site}
+                              &middot; {p.type === 'repos' ? <span className="pill pill-info">Repos</span> : p.site}
                             </div>
                             <div className="list-row-sub">
-                              {p.poste && `${p.poste} · `}
-                              {p.heure_debut}&ndash;{p.heure_fin}
-                              {p.note && ` · ${p.note}`}
+                              {p.type === 'repos' ? (
+                                p.note || 'Jour de repos'
+                              ) : (
+                                <>
+                                  {p.poste && `${p.poste} · `}
+                                  {p.heure_debut}&ndash;{p.heure_fin}
+                                  {p.note && ` · ${p.note}`}
+                                </>
+                              )}
                             </div>
                           </div>
                           <button
