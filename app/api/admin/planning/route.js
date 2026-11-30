@@ -15,10 +15,12 @@ export async function GET(request) {
   const { rows } = await sql`
     SELECT p.id, p.employee_id, e.nom, e.prenom,
            to_char(p.planning_date, 'YYYY-MM-DD') AS planning_date,
-           p.heure_debut, p.heure_fin, p.note, p.type,
+           p.heure_debut, p.heure_fin, p.note, p.type, p.shift_id,
+           sh.heure_debut AS shift_heure_debut, sh.heure_fin AS shift_heure_fin,
            st.nom AS site, po.nom AS poste
     FROM planning_entries p
     JOIN employees e ON e.id = p.employee_id
+    LEFT JOIN shifts sh ON sh.id = p.shift_id
     LEFT JOIN sites st ON st.id = p.site_id
     LEFT JOIN postes po ON po.id = p.poste_id
     WHERE to_char(p.planning_date, 'YYYY-MM') = ${mois}

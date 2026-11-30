@@ -51,6 +51,13 @@ const DICTIONNAIRE = {
     planningTitle: (mois) => `Votre planning — ${mois}`,
     planningEmptyState: 'Aucun planning envoye pour ce mois.',
     restDay: 'Repos',
+    markDone: "Effectuee",
+    doneTag: "Pointee",
+    confirmShift: "Valider la vacation",
+    cancel: "Annuler",
+    doneHint: "Confirmez l'horaire prevu ou corrigez-le si besoin.",
+    doneSuccess: "Vacation enregistree : elle attend la validation du responsable.",
+    awaitingApproval: "En attente de validation",
     errors: {
       missing_fields: 'Nom et code requis.',
       invalid_credentials: 'Nom ou code incorrect.',
@@ -60,6 +67,10 @@ const DICTIONNAIRE = {
       invalid_poste: 'Poste invalide.',
       shift_not_found: 'Vacation introuvable.',
       shift_locked: 'Cette vacation a deja ete validee et ne peut plus etre supprimee.',
+      planning_not_found: "Creneau introuvable.",
+      already_done: "Ce creneau a deja ete pointe.",
+      future_shift: "Ce creneau est a venir : il pourra etre pointe une fois effectue.",
+      rest_day: "Un jour de repos ne se pointe pas.",
       generic: "Une erreur est survenue, merci de reessayer."
     }
   },
@@ -99,6 +110,13 @@ const DICTIONNAIRE = {
     planningTitle: (mois) => `Your schedule — ${mois}`,
     planningEmptyState: 'No schedule sent for this month.',
     restDay: 'Day off',
+    markDone: "Done",
+    doneTag: "Logged",
+    confirmShift: "Confirm shift",
+    cancel: "Cancel",
+    doneHint: "Confirm the planned times or correct them if needed.",
+    doneSuccess: "Shift saved: awaiting manager approval.",
+    awaitingApproval: "Awaiting approval",
     errors: {
       missing_fields: 'Last name and code are required.',
       invalid_credentials: 'Incorrect last name or code.',
@@ -108,6 +126,10 @@ const DICTIONNAIRE = {
       invalid_poste: 'Invalid position.',
       shift_not_found: 'Shift not found.',
       shift_locked: 'This shift has already been approved and can no longer be deleted.',
+      planning_not_found: "Slot not found.",
+      already_done: "This slot has already been logged.",
+      future_shift: "This slot is upcoming: it can be logged once worked.",
+      rest_day: "A day off cannot be logged.",
       generic: 'Something went wrong, please try again.'
     }
   },
@@ -147,6 +169,13 @@ const DICTIONNAIRE = {
     planningTitle: (mois) => `Sinu tööplaan — ${mois}`,
     planningEmptyState: 'Sel kuul ei ole tööplaani saadetud.',
     restDay: 'Puhkepäev',
+    markDone: "Tehtud",
+    doneTag: "Märgitud",
+    confirmShift: "Kinnita vahetus",
+    cancel: "Tühista",
+    doneHint: "Kinnita planeeritud aeg või paranda seda vajadusel.",
+    doneSuccess: "Vahetus salvestatud: ootab juhi kinnitust.",
+    awaitingApproval: "Ootab kinnitust",
     errors: {
       missing_fields: 'Perekonnanimi ja kood on kohustuslikud.',
       invalid_credentials: 'Vale perekonnanimi või kood.',
@@ -156,6 +185,10 @@ const DICTIONNAIRE = {
       invalid_poste: 'Vale ametikoht.',
       shift_not_found: 'Vahetust ei leitud.',
       shift_locked: 'See vahetus on juba kinnitatud ja seda ei saa enam kustutada.',
+      planning_not_found: "Tööplaani aega ei leitud.",
+      already_done: "See aeg on juba märgitud.",
+      future_shift: "See aeg on alles tulemas: saad selle märkida pärast tegemist.",
+      rest_day: "Puhkepäeva ei saa märkida.",
       generic: 'Midagi läks valesti, palun proovi uuesti.'
     }
   },
@@ -195,6 +228,13 @@ const DICTIONNAIRE = {
     planningTitle: (mois) => `Tu horario previsto — ${mois}`,
     planningEmptyState: 'No se ha enviado ningún horario para este mes.',
     restDay: 'Descanso',
+    markDone: "Realizado",
+    doneTag: "Registrado",
+    confirmShift: "Validar el turno",
+    cancel: "Cancelar",
+    doneHint: "Confirme el horario previsto o corríjalo si es necesario.",
+    doneSuccess: "Turno registrado: queda pendiente de validación por el responsable.",
+    awaitingApproval: "Pendiente de validación",
     errors: {
       missing_fields: 'El apellido y el código son obligatorios.',
       invalid_credentials: 'Apellido o código incorrecto.',
@@ -204,6 +244,10 @@ const DICTIONNAIRE = {
       invalid_poste: 'Puesto no válido.',
       shift_not_found: 'Turno no encontrado.',
       shift_locked: 'Este turno ya ha sido validado y no se puede eliminar.',
+      planning_not_found: "Franja no encontrada.",
+      already_done: "Esta franja ya ha sido registrada.",
+      future_shift: "Esta franja es futura: podrá registrarse una vez realizada.",
+      rest_day: "Un día de descanso no se registra.",
       generic: 'Ha ocurrido un error, inténtalo de nuevo.'
     }
   }

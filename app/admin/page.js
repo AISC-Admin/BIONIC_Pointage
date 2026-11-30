@@ -2011,6 +2011,15 @@ export default function AdminPage() {
                                   {p.poste && `${p.poste} · `}
                                   {p.heure_debut}&ndash;{p.heure_fin}
                                   {p.note && ` · ${p.note}`}
+                                  {p.shift_id && (
+                                    <>
+                                      {' '}
+                                      <span className="pill pill-success">Pointe</span>
+                                      {(p.shift_heure_debut !== p.heure_debut || p.shift_heure_fin !== p.heure_fin) && (
+                                        <> reel : {p.shift_heure_debut}&ndash;{p.shift_heure_fin}</>
+                                      )}
+                                    </>
+                                  )}
                                 </>
                               )}
                             </div>

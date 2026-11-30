@@ -80,6 +80,11 @@ export default function EmployeePage() {
   // Mois affiche dans la carte Planning (peut avancer seul, pour voir le
   // planning du mois prochain sans changer le reste de la page).
   const [moisPlanning, setMoisPlanning] = useState(moisCourant());
+  const [planningVersion, setPlanningVersion] = useState(0);
+  // Creneau du planning en cours de pointage : { id, heure_debut, heure_fin, poste_id }
+  const [pointage, setPointage] = useState(null);
+  const [pointageEnvoi, setPointageEnvoi] = useState(false);
+  const [messagePlanning, setMessagePlanning] = useState(null);
   const derniereDemande = useRef(0);
   const [options, setOptions] = useState({ sites: [], postes: [] });
 
@@ -155,7 +160,47 @@ export default function EmployeePage() {
     return () => {
       actuel = false;
     };
-  }, [moi, moisPlanning]);
+  }, [moi, moisPlanning, planningVersion]);
+
+  // Date du jour (locale) au format YYYY-MM-DD : seuls les creneaux passes
+  // ou du jour peuvent etre pointes.
+  function aujourdhuiIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  // Le salarie confirme (ou corrige) l'horaire d'un creneau effectue :
+  // une vacation est enregistree a partir du planning.
+  async function validerCreneau(e) {
+    e.preventDefault();
+    if (!pointage) return;
+    setPointageEnvoi(true);
+    setMessagePlanning(null);
+    try {
+      const res = await fetch(`/api/me/planning/${pointage.id}/valider`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          heure_debut: pointage.heure_debut,
+          heure_fin: pointage.heure_fin,
+          poste_id: pointage.poste_id || null
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMessagePlanning({ type: 'error', texte: traduireErreur(langue, data.code, data.erreur) });
+        return;
+      }
+      setMessagePlanning({ type: 'success', texte: t('doneSuccess') });
+      setPointage(null);
+      setPlanningVersion((v) => v + 1);
+      chargerDonnees(mois);
+    } catch {
+      setMessagePlanning({ type: 'error', texte: traduireErreur(langue, null, null) });
+    } finally {
+      setPointageEnvoi(false);
+    }
+  }
 
   async function connexion(e) {
     e.preventDefault();
@@ -368,12 +413,16 @@ export default function EmployeePage() {
               </button>
             </div>
           </div>
+          {messagePlanning && (
+            <div className={`alert ${messagePlanning.type === 'error' ? 'alert-error' : 'alert-success'}`}>{messagePlanning.texte}</div>
+          )}
           {planning.length === 0 ? (
             <div className="empty-state">{t('planningEmptyState')}</div>
           ) : (
             <div className="list">
               {planning.map((p) => (
-                <div className="list-row" key={p.id}>
+                <div key={p.id}>
+                <div className="list-row" style={pointage?.id === p.id ? { borderBottom: 'none' } : undefined}>
                   <div className="list-row-main">
                     <div className="list-row-title">
                       {formatDate(p.planning_date, locale)} &middot;{' '}
@@ -387,10 +436,85 @@ export default function EmployeePage() {
                           {p.poste && `${p.poste} · `}
                           {p.heure_debut}&ndash;{p.heure_fin}
                           {p.note && ` · ${p.note}`}
+                          {p.shift_id &&
+                            (p.shift_heure_debut !== p.heure_debut || p.shift_heure_fin !== p.heure_fin) && (
+                              <> &rarr; {p.shift_heure_debut}&ndash;{p.shift_heure_fin}</>
+                            )}
                         </>
                       )}
                     </div>
                   </div>
+                  {p.type !== 'repos' &&
+                    (p.shift_id ? (
+                      <span className={`pill ${p.shift_valide ? 'pill-success' : 'pill-warning'}`} title={p.shift_valide ? '' : t('awaitingApproval')}>
+                        {p.shift_valide ? t('validated') : t('doneTag')}
+                      </span>
+                    ) : (
+                      p.planning_date <= aujourdhuiIso() &&
+                      pointage?.id !== p.id && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            setMessagePlanning(null);
+                            setPointage({ id: p.id, heure_debut: p.heure_debut, heure_fin: p.heure_fin, poste_id: p.poste_id || '' });
+                          }}
+                        >
+                          {t('markDone')}
+                        </button>
+                      )
+                    ))}
+                </div>
+                {pointage?.id === p.id && (
+                  <form className="entry" style={{ marginBottom: 12 }} onSubmit={validerCreneau}>
+                    <div className="small muted" style={{ marginBottom: 10 }}>{t('doneHint')}</div>
+                    <div className="row">
+                      <div className="field">
+                        <label>{t('startLabel')}</label>
+                        <input
+                          type="time"
+                          value={pointage.heure_debut}
+                          onChange={(ev) => setPointage((x) => ({ ...x, heure_debut: ev.target.value }))}
+                          required
+                        />
+                      </div>
+                      <div className="field">
+                        <label>{t('endLabel')}</label>
+                        <input
+                          type="time"
+                          value={pointage.heure_fin}
+                          onChange={(ev) => setPointage((x) => ({ ...x, heure_fin: ev.target.value }))}
+                          required
+                        />
+                      </div>
+                      {!p.poste_id && (
+                        <div className="field">
+                          <label>{t('posteLabel')}</label>
+                          <select
+                            value={pointage.poste_id}
+                            onChange={(ev) => setPointage((x) => ({ ...x, poste_id: ev.target.value }))}
+                            required
+                          >
+                            <option value="">{t('choosePoste')}</option>
+                            {options.postes.map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {o.nom}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button className="btn btn-primary btn-sm" type="submit" disabled={pointageEnvoi}>
+                        {pointageEnvoi ? t('saving') : t('confirmShift')}
+                      </button>
+                      <button className="btn btn-secondary btn-sm" type="button" onClick={() => setPointage(null)}>
+                        {t('cancel')}
+                      </button>
+                    </div>
+                  </form>
+                )}
                 </div>
               ))}
             </div>
