@@ -87,8 +87,16 @@ function planEntreeVide(mois) {
     recurrence: 'unique',
     jours: [],
     du,
-    au
+    au,
+    // Tant que la periode n'a pas ete modifiee a la main, elle suit le mois
+    // affiche en haut de page.
+    periodeAuto: true
   };
+}
+
+function dateCourte(iso) {
+  const [a, m, j] = iso.split('-');
+  return `${j}/${m}/${a}`;
 }
 
 // Dates couvertes par un creneau du formulaire (une seule, ou toutes celles
@@ -698,8 +706,17 @@ export default function AdminPage() {
   }
 
   function majPlanEntree(index, champ, valeur) {
-    setPlanEntrees((prev) => prev.map((e, i) => (i === index ? { ...e, [champ]: valeur } : e)));
+    setPlanEntrees((prev) =>
+      prev.map((e, i) =>
+        i === index ? { ...e, [champ]: valeur, ...(champ === 'du' || champ === 'au' ? { periodeAuto: false } : {}) } : e
+      )
+    );
   }
+
+  // Changement de mois : les periodes non modifiees a la main suivent.
+  useEffect(() => {
+    setPlanEntrees((prev) => prev.map((pe) => (pe.periodeAuto ? { ...pe, ...bornesMois(mois) } : pe)));
+  }, [mois]);
 
   function ajouterPlanEntree() {
     setPlanEntrees((prev) => (prev.length >= 31 ? prev : [...prev, planEntreeVide(mois)]));
@@ -752,7 +769,11 @@ export default function AdminPage() {
         setPlanMessage({ type: 'error', texte: data.erreur || 'Erreur lors de l’envoi.' });
         return;
       }
-      setPlanMessage({ type: 'success', texte: `Planning envoye : ${data.creees} creneau(x) cree(s).` });
+      const moisTouches = [...new Set(entries.map((x) => x.date.slice(0, 7)))].sort();
+      setPlanMessage({
+        type: 'success',
+        texte: `Planning envoye : ${data.creees} creneau(x) cree(s) (${moisTouches.map((m) => libelleMois(m)).join(', ')}).`
+      });
       setPlanEntrees([planEntreeVide(mois)]);
       setPlanEmployeIds([]);
       chargerTout();
@@ -1851,6 +1872,12 @@ export default function AdminPage() {
                           <div className="field" style={{ display: 'flex', alignItems: 'flex-end' }}>
                             <div className="small muted" style={{ paddingBottom: 12 }}>
                               {datesDuCreneau(pe).length} date(s) generee(s)
+                              {datesDuCreneau(pe).length > 0 && (
+                                <>
+                                  {' '}
+                                  : du {dateCourte(datesDuCreneau(pe)[0])} au {dateCourte(datesDuCreneau(pe).slice(-1)[0])}
+                                </>
+                              )}
                             </div>
                           </div>
                         </div>
