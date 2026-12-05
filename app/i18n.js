@@ -71,6 +71,8 @@ const DICTIONNAIRE = {
       already_done: "Ce creneau a deja ete pointe.",
       future_shift: "Ce creneau est a venir : il pourra etre pointe une fois effectue.",
       rest_day: "Un jour de repos ne se pointe pas.",
+      site_not_allowed: "Ce site ne vous est pas affecte.",
+      poste_not_allowed: "Ce poste ne vous est pas affecte.",
       generic: "Une erreur est survenue, merci de reessayer."
     }
   },
@@ -130,6 +132,8 @@ const DICTIONNAIRE = {
       already_done: "This slot has already been logged.",
       future_shift: "This slot is upcoming: it can be logged once worked.",
       rest_day: "A day off cannot be logged.",
+      site_not_allowed: "This site is not assigned to you.",
+      poste_not_allowed: "This position is not assigned to you.",
       generic: 'Something went wrong, please try again.'
     }
   },
@@ -189,6 +193,8 @@ const DICTIONNAIRE = {
       already_done: "See aeg on juba märgitud.",
       future_shift: "See aeg on alles tulemas: saad selle märkida pärast tegemist.",
       rest_day: "Puhkepäeva ei saa märkida.",
+      site_not_allowed: "See objekt ei ole sulle määratud.",
+      poste_not_allowed: "See ametikoht ei ole sulle määratud.",
       generic: 'Midagi läks valesti, palun proovi uuesti.'
     }
   },
@@ -248,6 +254,8 @@ const DICTIONNAIRE = {
       already_done: "Esta franja ya ha sido registrada.",
       future_shift: "Esta franja es futura: podrá registrarse una vez realizada.",
       rest_day: "Un día de descanso no se registra.",
+      site_not_allowed: "Este sitio no le está asignado.",
+      poste_not_allowed: "Este puesto no le está asignado.",
       generic: 'Ha ocurrido un error, inténtalo de nuevo.'
     }
   }

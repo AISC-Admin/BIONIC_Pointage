@@ -25,7 +25,9 @@ export async function GET() {
            f.id AS fiche_id, f.poste AS fiche_poste, f.photo_url AS fiche_photo_url,
            (SELECT COUNT(*)::int FROM base_salaries_photos p WHERE p.fiche_id = f.id) AS nb_photos,
            (SELECT COUNT(*)::int FROM shifts s WHERE s.employee_id = e.id) AS nb_vacations,
-           (SELECT to_char(MAX(s.shift_date), 'YYYY-MM-DD') FROM shifts s WHERE s.employee_id = e.id) AS derniere_vacation
+           (SELECT to_char(MAX(s.shift_date), 'YYYY-MM-DD') FROM shifts s WHERE s.employee_id = e.id) AS derniere_vacation,
+           coalesce((SELECT array_agg(es.site_id ORDER BY es.site_id) FROM employee_sites es WHERE es.employee_id = e.id), '{}') AS site_ids,
+           coalesce((SELECT array_agg(ep.poste_id ORDER BY ep.poste_id) FROM employee_postes ep WHERE ep.employee_id = e.id), '{}') AS poste_ids
     FROM employees e
     LEFT JOIN LATERAL (
       SELECT id, poste, photo_url FROM base_salaries b WHERE b.employee_id = e.id ORDER BY b.id LIMIT 1

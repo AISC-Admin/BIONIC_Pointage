@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema, calculerDureeHeures } from '@/lib/db';
 import { requireEmployeeSession } from '@/lib/auth';
+import { postesAutorises } from '@/lib/affectations';
 
 const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -45,6 +46,14 @@ export async function POST(request, { params }) {
       { erreur: 'Chaque vacation doit avoir un site, un poste, une heure de debut et de fin.', code: 'incomplete_entry' },
       { status: 400 }
     );
+  }
+  // Poste prevu par le responsable, sinon poste choisi par le salarie parmi
+  // ceux qui lui sont affectes.
+  if (!creneau.poste_id && poste_id) {
+    const autorises = await postesAutorises(session.employeeId);
+    if (!autorises.some((p) => p.id === Number(poste_id))) {
+      return NextResponse.json({ erreur: "Ce poste ne vous est pas affecte.", code: 'poste_not_allowed' }, { status: 403 });
+    }
   }
   const posteId = creneau.poste_id || (poste_id ? Number(poste_id) : null);
   if (!posteId) {

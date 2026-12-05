@@ -401,6 +401,55 @@ export default function AdminPage() {
     }
   }
 
+  // Affectations d'un salarie (sites / postes sur lesquels il peut pointer).
+  // { id, sites: [ids], postes: [ids] } ; listes vides = acces a tous.
+  const [affectation, setAffectation] = useState(null);
+  const [affEnCours, setAffEnCours] = useState(false);
+
+  function ouvrirAffectations(e) {
+    setEmpMessage(null);
+    if (affectation?.id === e.id) {
+      setAffectation(null);
+      return;
+    }
+    setAffectation({ id: e.id, sites: [...(e.site_ids || [])], postes: [...(e.poste_ids || [])] });
+  }
+
+  function basculerAffectation(champ, id) {
+    setAffectation((a) => ({
+      ...a,
+      [champ]: a[champ].includes(id) ? a[champ].filter((x) => x !== id) : [...a[champ], id]
+    }));
+  }
+
+  async function enregistrerAffectations(e) {
+    setAffEnCours(true);
+    try {
+      const res = await fetch(`/api/admin/employees/${e.id}/affectations`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site_ids: affectation.sites, poste_ids: affectation.postes })
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setEmpMessage({ type: 'error', texte: d.erreur || 'Enregistrement impossible.' });
+        return;
+      }
+      setEmpMessage({ type: 'success', texte: `Sites et postes de ${nomComplet(e)} enregistres.` });
+      setAffectation(null);
+      await chargerTout();
+    } finally {
+      setAffEnCours(false);
+    }
+  }
+
+  // Resume des affectations affiche sous le nom du salarie.
+  function resumeAffectations(e) {
+    const s = (e.site_ids || []).map((id) => sites.find((x) => x.id === id)?.nom).filter(Boolean);
+    const p = (e.poste_ids || []).map((id) => postes.find((x) => x.id === id)?.nom).filter(Boolean);
+    return { sites: s, postes: p };
+  }
+
   // Fusion manuelle de deux comptes dont les noms different (ex. nom abrege
   // "MISTSEN." et nom complet "MISTSENKO").
   // { id: compte de la ligne, autreId, garderId, nomDe } (nomDe : id du
@@ -1210,6 +1259,19 @@ export default function AdminPage() {
                         <div className="list-row-sub">
                           {e.fiche_poste && <span style={{ marginRight: 8 }}>{e.fiche_poste} ·</span>}
                           {e.actif ? 'Actif' : 'Inactif'}
+                          {(() => {
+                            const r = resumeAffectations(e);
+                            return (
+                              <>
+                                <span className="pill pill-info" style={{ marginLeft: 8, textTransform: 'none', letterSpacing: 0 }} title={r.sites.join(', ')}>
+                                  {r.sites.length ? `${r.sites.length} site(s)` : 'Tous les sites'}
+                                </span>
+                                <span className="pill pill-info" style={{ marginLeft: 6, textTransform: 'none', letterSpacing: 0 }} title={r.postes.join(', ')}>
+                                  {r.postes.length ? `${r.postes.length} poste(s)` : 'Tous les postes'}
+                                </span>
+                              </>
+                            );
+                          })()}
                           {e.taux_horaire != null && (
                             <span className="pill pill-success" style={{ marginLeft: 8 }}>
                               {formatEuros(e.taux_horaire)}/h perso
@@ -1264,6 +1326,9 @@ export default function AdminPage() {
                             {bookOuvert === e.id ? 'Fermer le book' : `Book photos${e.nb_photos ? ` (${e.nb_photos})` : ''}`}
                           </button>
                         )}
+                        <button className="btn btn-secondary btn-sm" onClick={() => ouvrirAffectations(e)}>
+                          {affectation?.id === e.id ? 'Fermer' : 'Sites & postes'}
+                        </button>
                         <button
                           className="btn btn-secondary btn-sm"
                           onClick={() => setFusionManuelle(fusionManuelle?.id === e.id ? null : { id: e.id, autreId: '', garderId: null, nomDe: null })}
@@ -1284,6 +1349,48 @@ export default function AdminPage() {
                         </button>
                       </div>
                     </div>
+                    {affectation?.id === e.id && (
+                      <div className="entry" style={{ marginBottom: 10 }}>
+                        <div style={{ fontWeight: 600, marginBottom: 4 }}>Sites et postes de {nomComplet(e)}</div>
+                        <div className="small muted" style={{ marginBottom: 12 }}>
+                          Au pointage, le salarie ne verra que les sites et postes coches. Rien de coche = acces a tous.
+                        </div>
+                        {[
+                          ['sites', 'Sites', sites.filter((x) => x.actif !== false || affectation.sites.includes(x.id))],
+                          ['postes', 'Postes', postes.filter((x) => x.actif !== false || affectation.postes.includes(x.id))]
+                        ].map(([champ, titre, liste]) => (
+                          <div className="field" key={champ}>
+                            <label>
+                              {titre} ({affectation[champ].length ? affectation[champ].length : 'tous'})
+                            </label>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {liste.map((x) => {
+                                const coche = affectation[champ].includes(x.id);
+                                return (
+                                  <button
+                                    key={x.id}
+                                    type="button"
+                                    className={`btn btn-sm ${coche ? 'btn-primary' : 'btn-secondary'}`}
+                                    onClick={() => basculerAffectation(champ, x.id)}
+                                  >
+                                    {coche ? '✓ ' : ''}
+                                    {x.nom}
+                                  </button>
+                                );
+                              })}
+                              {affectation[champ].length > 0 && (
+                                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAffectation((a) => ({ ...a, [champ]: [] }))}>
+                                  Tout decocher (acces a tous)
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                        <button className="btn btn-primary btn-sm" disabled={affEnCours} onClick={() => enregistrerAffectations(e)}>
+                          {affEnCours ? 'Enregistrement...' : 'Enregistrer les affectations'}
+                        </button>
+                      </div>
+                    )}
                     {fusionManuelle?.id === e.id && (
                       <div className="entry" style={{ marginBottom: 10 }}>
                         <div style={{ fontWeight: 600, marginBottom: 8 }}>Fusionner {nomComplet(e)} avec un autre compte</div>

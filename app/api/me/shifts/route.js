@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema, calculerDureeHeures } from '@/lib/db';
 import { requireEmployeeSession } from '@/lib/auth';
+import { sitesAutorises, postesAutorises } from '@/lib/affectations';
 
 // GET /api/me/shifts?mois=YYYY-MM  (par defaut : mois en cours)
 export async function GET(request) {
@@ -60,6 +61,22 @@ export async function POST(request) {
     SELECT taux_horaire FROM employees WHERE id = ${session.employeeId} LIMIT 1;
   `;
   const tauxPersonnel = employeRows[0]?.taux_horaire != null ? Number(employeRows[0].taux_horaire) : null;
+
+  // Seuls les sites et postes affectes au salarie sont acceptes.
+  const [sitesOk, postesOk] = await Promise.all([
+    sitesAutorises(session.employeeId),
+    postesAutorises(session.employeeId)
+  ]);
+  const idsSites = new Set(sitesOk.map((s) => s.id));
+  const idsPostes = new Set(postesOk.map((p) => p.id));
+  for (const entree of entries) {
+    if (entree.site_id && !idsSites.has(Number(entree.site_id))) {
+      return NextResponse.json({ erreur: "Ce site ne vous est pas affecte.", code: 'site_not_allowed' }, { status: 403 });
+    }
+    if (entree.poste_id && !idsPostes.has(Number(entree.poste_id))) {
+      return NextResponse.json({ erreur: "Ce poste ne vous est pas affecte.", code: 'poste_not_allowed' }, { status: 403 });
+    }
+  }
 
   const crees = [];
   for (const entree of entries) {
