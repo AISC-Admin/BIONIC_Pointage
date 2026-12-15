@@ -36,6 +36,7 @@ export default function Facturation({ mois, libelleMois }) {
   const [voirAttente, setVoirAttente] = useState(false);
   // Montant saisi a la main pour un site ce mois-ci : { site_id, montant, libelle }
   const [forcage, setForcage] = useState(null);
+  const [forfaitSaisi, setForfaitSaisi] = useState({});
 
   const charger = useCallback(async () => {
     setChargement(true);
@@ -113,6 +114,30 @@ export default function Facturation({ mois, libelleMois }) {
     }
     setErreur(null);
     setEdition(null);
+    charger();
+  }
+
+  // Forfait mensuel du site, saisi directement dans la facturation : reglage
+  // permanent du site (le meme que dans Base clients), repris chaque mois.
+  async function enregistrerForfait(siteId) {
+    const valeur = forfaitSaisi[siteId];
+    if (valeur === undefined || String(valeur).trim() === '') return;
+    const res = await fetch('/api/admin/facturation/site-mode', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ site_id: siteId, mode: 'forfait', forfait_mensuel: valeur })
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setErreur(d.erreur || 'Forfait non enregistre.');
+      return;
+    }
+    setErreur(null);
+    setForfaitSaisi((f) => {
+      const n = { ...f };
+      delete n[siteId];
+      return n;
+    });
     charger();
   }
 
@@ -272,7 +297,7 @@ export default function Facturation({ mois, libelleMois }) {
           {data.total.tarifsManquants > 0 && (
             <div className="alert alert-error">
               {data.total.tarifsManquants} ligne(s) sans tarif de facturation : le montant total est incomplet. Saisissez le tarif
-              ci-dessous ou dans l&apos;onglet Clients.
+              (ou le forfait mensuel) ci-dessous ou dans l&apos;onglet Clients.
             </div>
           )}
           {data.total.sitesSansClient > 0 && (
@@ -432,7 +457,40 @@ export default function Facturation({ mois, libelleMois }) {
                                 Forfait
                               </td>
                               <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                                {l.montant !== null ? formatEuros(l.montant) : <span className="pill pill-danger">Montant a saisir</span>}
+                                {s.mode === 'forfait' && !s.force ? (
+                                  <form
+                                    style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      enregistrerForfait(s.site_id);
+                                    }}
+                                  >
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      placeholder="Forfait / mois"
+                                      title="Forfait mensuel HT du site (repris automatiquement chaque mois)"
+                                      value={forfaitSaisi[s.site_id] ?? (l.montant !== null ? String(l.montant).replace('.', ',') : '')}
+                                      onChange={(e) => setForfaitSaisi((f) => ({ ...f, [s.site_id]: e.target.value }))}
+                                      style={{
+                                        width: 110,
+                                        padding: '5px 8px',
+                                        textAlign: 'right',
+                                        borderColor: l.montant === null ? 'var(--danger)' : undefined
+                                      }}
+                                    />
+                                    <span className="muted small">€</span>
+                                    {forfaitSaisi[s.site_id] !== undefined && (
+                                      <button className="btn btn-primary btn-sm" type="submit">
+                                        OK
+                                      </button>
+                                    )}
+                                  </form>
+                                ) : l.montant !== null ? (
+                                  formatEuros(l.montant)
+                                ) : (
+                                  <span className="pill pill-danger">Montant a saisir</span>
+                                )}
                               </td>
                               <td>
                                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -442,7 +500,8 @@ export default function Facturation({ mois, libelleMois }) {
                                       className="pill"
                                       style={{ background: couleur(r.societe_id).bg, color: couleur(r.societe_id).fg, textTransform: 'none', letterSpacing: 0 }}
                                     >
-                                      {r.societe} · {formatEuros(r.montant)}
+                                      {r.societe}
+                                      {r.montant !== null && <> · {formatEuros(r.montant)}</>}
                                     </span>
                                   ))}
                                 </div>

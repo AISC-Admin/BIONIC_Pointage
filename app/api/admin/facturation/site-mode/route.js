@@ -17,7 +17,8 @@ export async function PUT(request) {
   }
   let forfait = null;
   if (mode === 'forfait' && forfait_mensuel !== '' && forfait_mensuel != null) {
-    forfait = Number(String(forfait_mensuel).replace(',', '.'));
+    // Tolere "1 500", "1500,50", "1500 €"...
+    forfait = Number(String(forfait_mensuel).replace(/[\s\u00a0\u202f€]/g, '').replace(',', '.'));
     if (!Number.isFinite(forfait) || forfait < 0) {
       return NextResponse.json({ erreur: 'Le forfait doit etre un nombre positif.' }, { status: 400 });
     }
