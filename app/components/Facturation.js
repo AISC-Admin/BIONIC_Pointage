@@ -33,6 +33,9 @@ export default function Facturation({ mois, libelleMois }) {
   const [edition, setEdition] = useState(null); // `${site_id}_${poste_id}`
   const [saisie, setSaisie] = useState({});
   const [nouvelleSociete, setNouvelleSociete] = useState('');
+  const [voirAttente, setVoirAttente] = useState(false);
+  // Montant saisi a la main pour un site ce mois-ci : { site_id, montant, libelle }
+  const [forcage, setForcage] = useState(null);
 
   const charger = useCallback(async () => {
     setChargement(true);
@@ -113,6 +116,42 @@ export default function Facturation({ mois, libelleMois }) {
     charger();
   }
 
+  // Valide une vacation en attente directement depuis la facturation.
+  async function validerVacation(id) {
+    const res = await fetch(`/api/admin/shifts/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ valide: true })
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setErreur(d.erreur || 'Validation impossible.');
+      return;
+    }
+    charger();
+  }
+
+  async function enregistrerForcage(e, retirer = false) {
+    e?.preventDefault?.();
+    const res = await fetch('/api/admin/facturation/forcage', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mois,
+        site_id: forcage.site_id,
+        montant: retirer ? null : forcage.montant,
+        libelle: forcage.libelle
+      })
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setErreur(d.erreur || 'Montant non enregistre.');
+      return;
+    }
+    setForcage(null);
+    charger();
+  }
+
   async function ajouterSociete(e) {
     e.preventDefault();
     const res = await fetch('/api/admin/facturation/societes', {
@@ -183,8 +222,51 @@ export default function Facturation({ mois, libelleMois }) {
 
           {data.enAttente?.nb > 0 && (
             <div className="alert" style={{ background: 'var(--warning-bg)', color: 'var(--warning)' }}>
-              {data.enAttente.nb} vacation(s) ({formatHeures(data.enAttente.heures)}) de ce mois ne sont pas encore validees : elles
-              ne sont pas comptees ici tant que le manager ne les a pas validees.
+              <div className="flex-between" style={{ flexWrap: 'wrap' }}>
+                <span>
+                  {data.enAttente.nb} vacation(s) ({formatHeures(data.enAttente.heures)}) de ce mois ne sont pas encore validees : elles
+                  ne sont pas comptees ici tant que le manager ne les a pas validees.
+                </span>
+                <button className="btn btn-secondary btn-sm" onClick={() => setVoirAttente((v) => !v)}>
+                  {voirAttente ? 'Masquer le detail' : 'Voir le detail'}
+                </button>
+              </div>
+              {voirAttente && (
+                <div className="table-wrap" style={{ marginTop: 10, background: 'var(--surface)' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Salarie</th>
+                        <th>Site</th>
+                        <th>Poste</th>
+                        <th>Horaire</th>
+                        <th style={{ textAlign: 'right' }}>Heures</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(data.enAttente.liste || []).map((v) => (
+                        <tr key={v.id} style={{ color: 'var(--text)' }}>
+                          <td>{v.date.split('-').reverse().join('/')}</td>
+                          <td style={{ fontWeight: 600 }}>{v.prenom ? `${v.prenom} ${v.nom}` : v.nom}</td>
+                          <td>{v.site}</td>
+                          <td>{v.poste}</td>
+                          <td>
+                            {v.heure_debut}&ndash;{v.heure_fin}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>{formatHeures(v.heures)}</td>
+                          <td style={{ textAlign: 'right' }}>
+                            <button className="btn btn-primary btn-sm" onClick={() => validerVacation(v.id)}>
+                              Valider
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
           {data.total.tarifsManquants > 0 && (
@@ -262,12 +344,66 @@ export default function Facturation({ mois, libelleMois }) {
             {data.sites.map((s) => (
               <div key={s.site_id} style={{ marginBottom: 18 }}>
                 <div className="flex-between" style={{ marginBottom: 6 }}>
-                  <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 700 }}>{s.site}</span>
                     <span className="muted"> · {s.client || 'Site sans client'}</span>
+                    {s.mode === 'vacation' && <span className="pill pill-info">A la vacation</span>}
+                    {s.mode === 'forfait' && <span className="pill pill-info">Forfait mensuel</span>}
+                    {s.force && <span className="pill pill-warning">Montant saisi manuellement</span>}
                   </div>
-                  <div style={{ fontWeight: 700 }}>{formatEuros(s.montant)} HT</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() =>
+                        setForcage(
+                          forcage?.site_id === s.site_id
+                            ? null
+                            : { site_id: s.site_id, montant: s.force ? String(s.force.montant) : '', libelle: s.force?.libelle || '' }
+                        )
+                      }
+                    >
+                      {forcage?.site_id === s.site_id ? 'Fermer' : 'Montant manuel'}
+                    </button>
+                    <div style={{ fontWeight: 700 }}>{formatEuros(s.montant)} HT</div>
+                  </div>
                 </div>
+                {forcage?.site_id === s.site_id && (
+                  <form className="entry" style={{ marginBottom: 8 }} onSubmit={enregistrerForcage}>
+                    <div className="small muted" style={{ marginBottom: 8 }}>
+                      Facturation speciale de ce site pour {libelle} : le montant saisi remplace le montant calcule.
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                      <div className="field" style={{ margin: 0 }}>
+                        <label>Montant HT (EUR)</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={forcage.montant}
+                          onChange={(e) => setForcage((f) => ({ ...f, montant: e.target.value }))}
+                          style={{ width: 140, textAlign: 'right' }}
+                          required
+                        />
+                      </div>
+                      <div className="field" style={{ margin: 0, flex: 1, minWidth: 200 }}>
+                        <label>Libelle (optionnel)</label>
+                        <input
+                          type="text"
+                          placeholder="Ex. forfait evenement, prestation exceptionnelle"
+                          value={forcage.libelle}
+                          onChange={(e) => setForcage((f) => ({ ...f, libelle: e.target.value }))}
+                        />
+                      </div>
+                      <button className="btn btn-primary btn-sm" type="submit">
+                        Enregistrer
+                      </button>
+                      {s.force && (
+                        <button className="btn btn-ghost btn-sm" type="button" onClick={(e) => enregistrerForcage(e, true)}>
+                          Revenir au calcul automatique
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                )}
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -285,6 +421,35 @@ export default function Facturation({ mois, libelleMois }) {
                         const cle = `${s.site_id}_${l.poste_id}`;
                         const ouvert = edition === cle;
                         const totalSaisi = Object.values(saisie).reduce((a, v) => a + (Number(String(v).replace(',', '.')) || 0), 0);
+                        if (l.synthese) {
+                          // Ligne de forfait mensuel ou de montant saisi a la main.
+                          return (
+                            <tr key="synthese" style={{ background: 'var(--surface-2)' }}>
+                              <td style={{ fontWeight: 600 }}>{l.poste}</td>
+                              <td></td>
+                              <td></td>
+                              <td style={{ textAlign: 'right' }} className="muted">
+                                Forfait
+                              </td>
+                              <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                                {l.montant !== null ? formatEuros(l.montant) : <span className="pill pill-danger">Montant a saisir</span>}
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  {l.repartition.map((r) => (
+                                    <span
+                                      key={r.societe_id}
+                                      className="pill"
+                                      style={{ background: couleur(r.societe_id).bg, color: couleur(r.societe_id).fg, textTransform: 'none', letterSpacing: 0 }}
+                                    >
+                                      {r.societe} · {formatEuros(r.montant)}
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        }
                         return (
                           <Fragment key={l.poste_id}>
                             <tr>
@@ -292,13 +457,15 @@ export default function Facturation({ mois, libelleMois }) {
                               <td style={{ textAlign: 'right' }}>{l.nb_vacations}</td>
                               <td style={{ textAlign: 'right' }}>{formatHeures(l.heures)}</td>
                               <td style={{ textAlign: 'right' }}>
-                                {l.tarif !== null ? (
-                                  `${formatEuros(l.tarif)}/h`
+                                {l.inclus ? (
+                                  <span className="muted">Inclus</span>
+                                ) : l.tarif !== null ? (
+                                  `${formatEuros(l.tarif)}/${l.unite === 'vacation' ? 'vac.' : 'h'}`
                                 ) : (
                                   <input
                                     type="text"
                                     inputMode="decimal"
-                                    placeholder="Tarif €/h"
+                                    placeholder={l.unite === 'vacation' ? 'Tarif €/vac.' : 'Tarif €/h'}
                                     style={{ width: 100, padding: '5px 8px', textAlign: 'right', borderColor: 'var(--danger)' }}
                                     onBlur={(e) => saisirTarif(s, l, e.target.value)}
                                     onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
@@ -306,7 +473,13 @@ export default function Facturation({ mois, libelleMois }) {
                                 )}
                               </td>
                               <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                                {l.montant !== null ? formatEuros(l.montant) : <span className="pill pill-danger">Tarif manquant</span>}
+                                {l.inclus ? (
+                                  <span className="muted">&mdash;</span>
+                                ) : l.montant !== null ? (
+                                  formatEuros(l.montant)
+                                ) : (
+                                  <span className="pill pill-danger">Tarif manquant</span>
+                                )}
                               </td>
                               <td>
                                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>

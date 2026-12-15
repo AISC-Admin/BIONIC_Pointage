@@ -62,6 +62,8 @@ export async function DELETE(request, { params }) {
   await ensureBaseSalariesSchema();
   const { id } = await params;
   const { rows: book } = await sql`SELECT url FROM base_salaries_photos WHERE fiche_id = ${id};`;
+  const { rows: docsAdmin } = await sql`SELECT url FROM base_salaries_documents WHERE fiche_id = ${id};`;
+  book.push(...docsAdmin);
   const { rows } = await sql`DELETE FROM base_salaries WHERE id = ${id} RETURNING cv_url, photo_url;`;
   if (rows.length > 0) {
     const urls = new Set([rows[0].cv_url, rows[0].photo_url, ...book.map((b) => b.url)].filter(Boolean));

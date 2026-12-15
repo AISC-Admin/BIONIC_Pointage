@@ -9,7 +9,7 @@ import { sitesAutorises, postesAutorises } from '@/lib/affectations';
 // affectation).
 export async function GET() {
   const session = await getSession();
-  if (!session) {
+  if (!session || (session.role !== 'admin' && session.role !== 'employee')) {
     return NextResponse.json({ erreur: 'Non connecte.' }, { status: 401 });
   }
   await ensureSchema();

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { sql, ensureSchema } from '@/lib/db';
 import { poserCookieSession, getIdentifiantsManager } from '@/lib/auth';
+import { ensureComptesClientsSchema } from '@/lib/comptesClients';
 
 export async function POST(request) {
   await ensureSchema();
@@ -18,6 +19,19 @@ export async function POST(request) {
   if (nom.trim().toLowerCase() === manager.nom.toLowerCase() && String(code).trim() === manager.code) {
     await poserCookieSession({ role: 'admin' });
     return NextResponse.json({ role: 'admin' });
+  }
+
+  // Compte client (portail des profils) : identifiant + code.
+  await ensureComptesClientsSchema();
+  const { rows: comptes } = await sql`
+    SELECT id, nom, identifiant, code_hash FROM comptes_clients
+    WHERE lower(identifiant) = lower(${nom.trim()}) AND actif = true;
+  `;
+  for (const compte of comptes) {
+    if (await bcrypt.compare(String(code).trim(), compte.code_hash)) {
+      await poserCookieSession({ role: 'client', compteClientId: compte.id, nom: compte.nom || compte.identifiant });
+      return NextResponse.json({ role: 'client' });
+    }
   }
 
   // Plusieurs salaries peuvent partager le meme nom de famille : on

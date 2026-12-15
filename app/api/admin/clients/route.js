@@ -10,7 +10,7 @@ export async function GET() {
   await ensureClientsSchema();
   const [{ rows: clients }, { rows: sites }, { rows: documents }, { rows: tarifs }, { rows: societes }] = await Promise.all([
     sql`SELECT * FROM clients ORDER BY lower(raison_sociale);`,
-    sql`SELECT id, nom, actif, client_id FROM sites ORDER BY lower(nom);`,
+    sql`SELECT id, nom, actif, client_id, mode_facturation, forfait_mensuel::float AS forfait_mensuel FROM sites ORDER BY lower(nom);`,
     sql`
       SELECT id, client_id, type, nom, url, to_char(date_expiration, 'YYYY-MM-DD') AS date_expiration, created_at
       FROM client_documents ORDER BY created_at DESC;

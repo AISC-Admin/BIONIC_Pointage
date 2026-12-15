@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { upload } from '@vercel/blob/client';
 import GaleriePhotos from './GaleriePhotos';
+import DocumentsSalarie from './DocumentsSalarie';
 import { POSTES_BOOK, estPosteBook, normaliser } from '@/lib/postesBook';
 
 // Onglet "Base de donnees salaries" de l'espace responsable : repertoire des
@@ -652,6 +653,12 @@ export default function BaseSalaries({ postes = [], onSalarieCree }) {
             </div>
           )}
 
+          {editionId && form.statut !== 'postulant' && (
+            <div className="field" style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 14, background: 'var(--ivory)' }}>
+              <DocumentsSalarie ficheId={editionId} />
+            </div>
+          )}
+
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn btn-primary" type="submit" disabled={enregistrement || envoiCv || envoiPhoto}>
               {enregistrement
@@ -874,6 +881,9 @@ export default function BaseSalaries({ postes = [], onSalarieCree }) {
                           <GaleriePhotos ficheId={f.id} onChange={charger} />
                         </div>
                       )}
+                      <div style={{ marginTop: 12, paddingRight: 12 }}>
+                        <DocumentsSalarie ficheId={f.id} />
+                      </div>
                     </div>
                   )}
                 </div>

@@ -5,7 +5,9 @@ import { Brand } from '../components/Brand';
 import BaseSalaries from '../components/BaseSalaries';
 import BaseClients from '../components/BaseClients';
 import Facturation from '../components/Facturation';
+import ComptesClients from '../components/ComptesClients';
 import GaleriePhotos from '../components/GaleriePhotos';
+import DocumentsSalarie from '../components/DocumentsSalarie';
 import TraducteurAdmin, { useLangueAdmin, SelecteurLangueAdmin } from '../components/TraducteurAdmin';
 import { POSTES_BOOK, estPosteBook } from '@/lib/postesBook';
 import { cleNom } from '@/lib/nomSalarie';
@@ -45,7 +47,8 @@ const ONGLETS = [
   { id: 'anomalies', label: 'Anomalies' },
   { id: 'base', label: 'Base de donnees salaries' },
   { id: 'clients', label: 'Clients' },
-  { id: 'facturation', label: 'Facturation' }
+  { id: 'facturation', label: 'Facturation' },
+  { id: 'comptes-clients', label: 'Comptes clients' }
 ];
 
 // Libelles et styles des types d'anomalies renvoyees par
@@ -292,6 +295,18 @@ export default function AdminPage() {
   const [dateEntreeEdit, setDateEntreeEdit] = useState({});
   const [dateSortieEdit, setDateSortieEdit] = useState({});
   const [bookOuvert, setBookOuvert] = useState(null);
+  const [docsOuvert, setDocsOuvert] = useState(null);
+
+  // Salarie sans fiche dans la base : on lui cree sa fiche pour pouvoir y
+  // deposer ses documents administratifs.
+  async function creerFicheDocuments(e) {
+    const res = await fetch(`/api/admin/employees/${e.id}/fiche`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ poste: null })
+    });
+    if (res.ok) chargerTout();
+  }
   const [bookPoste, setBookPoste] = useState(POSTES_BOOK[0]);
 
   // Salarie sans fiche dans la base : on lui cree sa fiche (avec le poste
@@ -1094,13 +1109,20 @@ export default function AdminPage() {
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <div className="list-row-amount">{formatEuros(v.montant)}</div>
+                        {/* Deux pastilles distinctes : "Modifie" (horaires corriges par le
+                            responsable) ET le statut de validation, toujours visible. */}
+                        {v.modifie_par_manager && (
+                          <span className="pill pill-danger" title="Horaires corriges par le responsable">
+                            Modifie
+                          </span>
+                        )}
                         <span
-                          className={`pill ${v.modifie_par_manager ? 'pill-danger' : v.valide ? 'pill-success' : 'pill-warning'}`}
+                          className={`pill ${v.valide ? 'pill-success' : 'pill-warning'}`}
                           style={{ cursor: 'pointer' }}
                           onClick={() => toggleValide(v.id, !v.valide)}
                           title="Cliquer pour changer le statut de validation"
                         >
-                          {v.modifie_par_manager ? 'Modifie' : v.valide ? 'Validee' : 'En attente'}
+                          {v.valide ? 'Validee' : 'En attente'}
                         </span>
                         <button
                           className="btn btn-ghost btn-sm"
@@ -1329,6 +1351,9 @@ export default function AdminPage() {
                         <button className="btn btn-secondary btn-sm" onClick={() => ouvrirAffectations(e)}>
                           {affectation?.id === e.id ? 'Fermer' : 'Sites & postes'}
                         </button>
+                        <button className="btn btn-secondary btn-sm" onClick={() => setDocsOuvert(docsOuvert === e.id ? null : e.id)}>
+                          {docsOuvert === e.id ? 'Fermer' : 'Documents'}
+                        </button>
                         <button
                           className="btn btn-secondary btn-sm"
                           onClick={() => setFusionManuelle(fusionManuelle?.id === e.id ? null : { id: e.id, autreId: '', garderId: null, nomDe: null })}
@@ -1451,6 +1476,23 @@ export default function AdminPage() {
                               </>
                             );
                           })()}
+                      </div>
+                    )}
+                    {docsOuvert === e.id && (
+                      <div className="entry" style={{ marginBottom: 10 }}>
+                        {e.fiche_id ? (
+                          <DocumentsSalarie ficheId={e.fiche_id} />
+                        ) : (
+                          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span className="small muted">
+                              Ce salarie n&apos;a pas encore de fiche dans la base de donnees salaries : elle sera creee pour accueillir ses
+                              documents.
+                            </span>
+                            <button className="btn btn-primary btn-sm" onClick={() => creerFicheDocuments(e)}>
+                              Creer sa fiche
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                     {bookOuvert === e.id && (
@@ -2154,6 +2196,8 @@ export default function AdminPage() {
         {onglet === 'clients' && <BaseClients postes={postes} onSitesModifies={chargerTout} />}
 
         {onglet === 'facturation' && <Facturation mois={mois} libelleMois={libelleMois} />}
+
+        {onglet === 'comptes-clients' && <ComptesClients />}
       </div>
     </div>
   );

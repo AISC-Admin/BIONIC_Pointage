@@ -1,0 +1,227 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+// Onglet "Comptes clients" : le responsable cree des acces (identifiant +
+// code) pour ses clients et choisit, pour chacun, les profils de la base
+// salaries visibles : profil par profil et/ou par metier (tous les profils
+// de ce poste, y compris ceux ajoutes plus tard).
+export default function ComptesClients() {
+  const [donnees, setDonnees] = useState(null);
+  const [erreur, setErreur] = useState('');
+  const [message, setMessage] = useState('');
+  const [form, setForm] = useState({ identifiant: '', code: '', nom: '', client_id: '' });
+  const [ouvert, setOuvert] = useState(null);
+  const [selection, setSelection] = useState({ fiches: [], metiers: [] });
+  const [recherche, setRecherche] = useState('');
+
+  const charger = useCallback(async () => {
+    const res = await fetch('/api/admin/comptes-clients');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setErreur(data.erreur || 'Chargement impossible.');
+    setDonnees(data);
+  }, []);
+
+  useEffect(() => {
+    charger();
+  }, [charger]);
+
+  async function appeler(url, methode, corps) {
+    setErreur('');
+    setMessage('');
+    const res = await fetch(url, {
+      method: methode,
+      headers: { 'Content-Type': 'application/json' },
+      body: corps ? JSON.stringify(corps) : undefined
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setErreur(data.erreur || 'Operation impossible.');
+      return null;
+    }
+    return data;
+  }
+
+  async function creer(e) {
+    e.preventDefault();
+    const r = await appeler('/api/admin/comptes-clients', 'POST', form);
+    if (!r) return;
+    setForm({ identifiant: '', code: '', nom: '', client_id: '' });
+    setMessage('Compte client cree.');
+    await charger();
+    ouvrir({ id: r.id, fiches: [], metiers: [] });
+  }
+
+  function ouvrir(compte) {
+    if (ouvert === compte.id) return setOuvert(null);
+    setOuvert(compte.id);
+    setSelection({ fiches: compte.fiches, metiers: compte.metiers });
+    setRecherche('');
+  }
+
+  async function enregistrerSelection(id) {
+    if (await appeler(`/api/admin/comptes-clients/${id}`, 'PATCH', selection)) {
+      setMessage('Acces enregistres.');
+      charger();
+    }
+  }
+
+  async function modifier(id, champs, msg) {
+    if (await appeler(`/api/admin/comptes-clients/${id}`, 'PATCH', champs)) {
+      if (msg) setMessage(msg);
+      charger();
+    }
+  }
+
+  async function nouveauCode(c) {
+    const code = window.prompt('Nouveau code pour ' + (c.nom || c.identifiant) + ' (4 caracteres minimum) :');
+    if (code) modifier(c.id, { code }, 'Code modifie.');
+  }
+
+  async function supprimer(c) {
+    if (!window.confirm('Supprimer le compte client ' + (c.nom || c.identifiant) + ' ?')) return;
+    if (await appeler(`/api/admin/comptes-clients/${c.id}`, 'DELETE')) charger();
+  }
+
+  function basculer(champ, valeur) {
+    setSelection((s) => ({
+      ...s,
+      [champ]: s[champ].includes(valeur) ? s[champ].filter((x) => x !== valeur) : [...s[champ], valeur]
+    }));
+  }
+
+  const profilsFiltres = useMemo(() => {
+    if (!donnees) return [];
+    const q = recherche.trim().toLowerCase();
+    return donnees.profils.filter(
+      (p) => !q || `${p.nom} ${p.prenom || ''} ${p.poste || ''}`.toLowerCase().includes(q)
+    );
+  }, [donnees, recherche]);
+
+  if (!donnees) {
+    return <div className="card">{erreur ? <div className="alert alert-error">{erreur}</div> : <div className="muted">Chargement...</div>}</div>;
+  }
+
+  return (
+    <div>
+      <div className="card">
+        <div className="card-title">Creer un compte client</div>
+        <p className="muted small">
+          Le client se connecte sur la page d&apos;accueil avec son identifiant et son code. Il voit uniquement les profils
+          que vous lui ouvrez : photo, book photos, nom, prenom, date de naissance, poste et Fiche Presentation Commerciale.
+        </p>
+        <form onSubmit={creer} className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+          <div className="field">
+            <label>Identifiant</label>
+            <input value={form.identifiant} onChange={(e) => setForm({ ...form, identifiant: e.target.value })} required />
+          </div>
+          <div className="field">
+            <label>Code</label>
+            <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required minLength={4} />
+          </div>
+          <div className="field">
+            <label>Nom affiche</label>
+            <input value={form.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} placeholder="Ex. Hotel Le Grand" />
+          </div>
+          <div className="field">
+            <label>Client rattache</label>
+            <select value={form.client_id} onChange={(e) => setForm({ ...form, client_id: e.target.value })}>
+              <option value="">Aucun</option>
+              {donnees.clients.map((c) => (
+                <option key={c.id} value={c.id}>{c.raison_sociale}</option>
+              ))}
+            </select>
+          </div>
+          <button className="btn btn-primary" type="submit">Creer le compte</button>
+        </form>
+        {erreur && <div className="alert alert-error" style={{ marginTop: 10 }}>{erreur}</div>}
+        {message && <div className="alert alert-success" style={{ marginTop: 10 }}>{message}</div>}
+      </div>
+
+      <div className="card">
+        <div className="card-title">Comptes clients ({donnees.comptes.length})</div>
+        {donnees.comptes.length === 0 && <div className="empty-state">Aucun compte client.</div>}
+        <div className="list">
+          {donnees.comptes.map((c) => (
+            <div key={c.id}>
+              <div className="list-row">
+                <div className="list-row-main">
+                  <div className="list-row-title">
+                    {c.nom || c.identifiant}{' '}
+                    <span className={`pill ${c.actif ? 'pill-success' : 'pill-danger'}`}>{c.actif ? 'Actif' : 'Desactive'}</span>
+                  </div>
+                  <div className="list-row-sub">
+                    Identifiant : <span data-no-translate="">{c.identifiant}</span>
+                    {c.client ? <> &middot; Client : <span data-no-translate="">{c.client}</span></> : null} &middot;{' '}
+                    {c.fiches.length} profil(s), {c.metiers.length} metier(s)
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button className="btn btn-primary btn-sm" onClick={() => ouvrir(c)}>
+                    {ouvert === c.id ? 'Fermer' : 'Profils visibles'}
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => nouveauCode(c)}>Nouveau code</button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => modifier(c.id, { actif: !c.actif })}>
+                    {c.actif ? 'Desactiver' : 'Activer'}
+                  </button>
+                  <button className="btn btn-danger btn-sm" onClick={() => supprimer(c)}>Supprimer</button>
+                </div>
+              </div>
+
+              {ouvert === c.id && (
+                <div style={{ padding: '12px 4px 18px' }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Metiers visibles (tous les profils de ce poste)</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+                    {donnees.metiers.map((m) => (
+                      <span
+                        key={m}
+                        className={`pill ${selection.metiers.includes(m) ? 'pill-info' : ''}`}
+                        style={{ cursor: 'pointer', opacity: selection.metiers.includes(m) ? 1 : 0.6 }}
+                        onClick={() => basculer('metiers', m)}
+                      >
+                        {selection.metiers.includes(m) ? '✓ ' : ''}<span data-no-translate="">{m}</span>
+                      </span>
+                    ))}
+                  </div>
+
+                  <div style={{ fontWeight: 700, marginBottom: 6 }}>
+                    Profils visibles individuellement ({selection.fiches.length})
+                  </div>
+                  <div className="field" style={{ maxWidth: 320 }}>
+                    <input placeholder="Rechercher un profil..." value={recherche} onChange={(e) => setRecherche(e.target.value)} />
+                  </div>
+                  <div className="table-wrap" style={{ maxHeight: 320 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th></th>
+                          <th>Nom</th>
+                          <th>Poste</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {profilsFiltres.map((p) => (
+                          <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => basculer('fiches', p.id)}>
+                            <td>
+                              <input type="checkbox" readOnly checked={selection.fiches.includes(p.id)} />
+                            </td>
+                            <td data-no-translate="">{p.nom} {p.prenom || ''}</td>
+                            <td data-no-translate="">{p.poste || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                    <button className="btn btn-primary btn-sm" onClick={() => enregistrerSelection(c.id)}>Enregistrer les acces</button>
+                    <button className="btn btn-secondary btn-sm" onClick={() => setOuvert(null)}>Annuler</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

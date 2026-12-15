@@ -81,6 +81,7 @@ export default function EmployeePage() {
   // planning du mois prochain sans changer le reste de la page).
   const [moisPlanning, setMoisPlanning] = useState(moisCourant());
   const [planningVersion, setPlanningVersion] = useState(0);
+  const [documents, setDocuments] = useState([]);
   // Creneau du planning en cours de pointage : { id, heure_debut, heure_fin, poste_id }
   const [pointage, setPointage] = useState(null);
   const [pointageEnvoi, setPointageEnvoi] = useState(false);
@@ -141,6 +142,15 @@ export default function EmployeePage() {
   useEffect(() => {
     if (moi) chargerDonnees(mois);
   }, [moi, mois, chargerDonnees]);
+
+  // Documents administratifs du salarie (fiches de paie, contrat...).
+  useEffect(() => {
+    if (!moi) return;
+    fetch('/api/me/documents')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setDocuments(d.documents))
+      .catch(() => {});
+  }, [moi]);
 
   // La carte Planning suit le mois choisi en haut de page...
   useEffect(() => {
@@ -219,6 +229,10 @@ export default function EmployeePage() {
       }
       if (data.role === 'admin') {
         window.location.href = '/admin';
+        return;
+      }
+      if (data.role === 'client') {
+        window.location.href = '/client';
         return;
       }
       setMoi(data);
@@ -522,6 +536,30 @@ export default function EmployeePage() {
         </div>
 
         <div className="card">
+          <div className="card-title">{t('myDocumentsTitle')}</div>
+          {documents.length === 0 ? (
+            <div className="empty-state">{t('myDocumentsEmpty')}</div>
+          ) : (
+            <div className="list">
+              {documents.map((d) => (
+                <div className="list-row" key={d.id}>
+                  <div className="list-row-main">
+                    <div className="list-row-title">
+                      {(t('docTypes') || {})[d.type] || d.type}
+                      {d.periode && ` · ${libelleMois(d.periode, locale)}`}
+                    </div>
+                    <div className="list-row-sub">{d.nom}</div>
+                  </div>
+                  <a className="btn btn-secondary btn-sm" href={`/api/me/documents/${d.id}`} target="_blank" rel="noreferrer">
+                    {t('openDoc')}
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="card">
           <div className="card-title">{t('addVacationTitle')}</div>
           {messageForm && (
             <div className={`alert ${messageForm.type === 'error' ? 'alert-error' : 'alert-success'}`}>
@@ -631,13 +669,12 @@ export default function EmployeePage() {
                     <div className="list-row-sub">
                       {v.poste} &middot; {v.heure_debut}&ndash;{v.heure_fin} &middot;{' '}
                       {Number(v.duree_heures).toFixed(2)} h
-                      {v.modifie_par_manager ? (
+                      {v.modifie_par_manager && (
                         <span className="pill pill-danger" style={{ marginLeft: 8 }}>
                           {t('modifiedByManager')}
                         </span>
-                      ) : (
-                        v.valide && <span className="pill pill-success" style={{ marginLeft: 8 }}>{t('validated')}</span>
                       )}
+                      {v.valide && <span className="pill pill-success" style={{ marginLeft: 8 }}>{t('validated')}</span>}
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

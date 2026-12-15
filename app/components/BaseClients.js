@@ -435,6 +435,21 @@ export default function BaseClients({ postes = [], onSitesModifies }) {
 }
 
 function DetailClient({ client, sitesClient, tousSites, clients, postes, tarifsParCle, docs, onRattacher, onTarif, onDocsModifies, onErreur }) {
+  // Mode de facturation d'un site : a l'heure, a la vacation ou forfait mensuel.
+  async function changerMode(site, mode, forfait) {
+    const res = await fetch('/api/admin/facturation/site-mode', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ site_id: site.id, mode, forfait_mensuel: forfait })
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      onErreur(d.erreur || 'Mode non enregistre.');
+      return;
+    }
+    onDocsModifies();
+  }
+
   const [siteAjout, setSiteAjout] = useState('');
   const [typeDoc, setTypeDoc] = useState(TYPES_DOCUMENTS[0]);
   const [expiration, setExpiration] = useState('');
@@ -549,7 +564,31 @@ function DetailClient({ client, sitesClient, tousSites, clients, postes, tarifsP
                   <th>Poste</th>
                   <th>Taux paie</th>
                   {sitesClient.map((s) => (
-                    <th key={s.id}>{s.nom}</th>
+                    <th key={s.id} style={{ verticalAlign: 'top' }}>
+                      <div>{s.nom}</div>
+                      {/* Mode de facturation du site (facturation speciale). */}
+                      <select
+                        value={s.mode_facturation || 'horaire'}
+                        onChange={(e) => changerMode(s, e.target.value, s.forfait_mensuel)}
+                        style={{ marginTop: 6, padding: '5px 28px 5px 8px', fontSize: 12, textTransform: 'none', letterSpacing: 0 }}
+                      >
+                        <option value="horaire">A l'heure</option>
+                        <option value="vacation">A la vacation</option>
+                        <option value="forfait">Forfait au mois</option>
+                      </select>
+                      {s.mode_facturation === 'forfait' && (
+                        <input
+                          key={`forfait-${s.id}-${s.forfait_mensuel ?? ''}`}
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="Montant / mois"
+                          defaultValue={s.forfait_mensuel ?? ''}
+                          style={{ marginTop: 6, width: 130, padding: '5px 8px', fontSize: 12, textAlign: 'right' }}
+                          onBlur={(e) => changerMode(s, 'forfait', e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                        />
+                      )}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -572,7 +611,9 @@ function DetailClient({ client, sitesClient, tousSites, clients, postes, tarifsP
                             onBlur={(e) => onTarif(s.id, p.id, e.target.value)}
                             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                           />{' '}
-                          <span className="muted small">€/h</span>
+                          <span className="muted small">
+                            {s.mode_facturation === 'vacation' ? '€/vac.' : s.mode_facturation === 'forfait' ? '(inclus)' : '€/h'}
+                          </span>
                         </td>
                       );
                     })}
