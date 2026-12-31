@@ -5,7 +5,8 @@ import { requireAdminSession } from '@/lib/auth';
 import { ensureComptesClientsSchema } from '@/lib/comptesClients';
 
 // PATCH : modifie un compte client. Champs optionnels : nom, client_id,
-// actif, code (nouveau code), fiches (ids des profils ouverts), metiers.
+// actif, code (nouveau code), fiches (ids des profils ouverts), metiers,
+// sites (sites rattaches : pointages visibles par le client).
 export async function PATCH(request, { params }) {
   if (!(await requireAdminSession())) return NextResponse.json({ erreur: 'Acces refuse.' }, { status: 403 });
   await ensureComptesClientsSchema();
@@ -29,6 +30,16 @@ export async function PATCH(request, { params }) {
       await sql`
         INSERT INTO comptes_clients_fiches (compte_id, fiche_id)
         SELECT ${id}, b.id FROM base_salaries b WHERE b.id = ANY(${ids}::int[]);
+      `;
+    }
+  }
+  if (Array.isArray(body.sites)) {
+    const ids = [...new Set(body.sites.map(Number).filter((x) => x > 0))];
+    await sql`DELETE FROM comptes_clients_sites WHERE compte_id = ${id};`;
+    if (ids.length > 0) {
+      await sql`
+        INSERT INTO comptes_clients_sites (compte_id, site_id)
+        SELECT ${id}, s.id FROM sites s WHERE s.id = ANY(${ids}::int[]);
       `;
     }
   }

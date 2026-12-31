@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   if (!(await requireAdminSession())) return NextResponse.json({ erreur: 'Acces refuse.' }, { status: 403 });
   await ensureComptesClientsSchema();
-  const [{ rows: comptes }, { rows: fiches }, { rows: metiers }, { rows: profils }, { rows: postes }, { rows: clients }] =
+  const [{ rows: comptes }, { rows: fiches }, { rows: metiers }, { rows: profils }, { rows: postes }, { rows: clients }, { rows: liens }, { rows: sites }] =
     await Promise.all([
       sql`
         SELECT c.id, c.identifiant, c.nom, c.client_id, c.actif, c.created_at, cl.raison_sociale AS client
@@ -25,7 +25,9 @@ export async function GET() {
         WHERE statut <> 'postulant' ORDER BY lower(nom), lower(coalesce(prenom, ''));
       `,
       sql`SELECT nom FROM postes ORDER BY nom;`,
-      sql`SELECT id, raison_sociale FROM clients ORDER BY lower(raison_sociale);`
+      sql`SELECT id, raison_sociale FROM clients ORDER BY lower(raison_sociale);`,
+      sql`SELECT compte_id, site_id FROM comptes_clients_sites;`,
+      sql`SELECT id, nom, client_id, actif FROM sites ORDER BY lower(nom);`
     ]);
   // Liste des metiers proposes : postes de l'appli, postes "book" et postes
   // saisis dans les fiches, sans doublon (comparaison sans accents ni casse).
@@ -37,8 +39,10 @@ export async function GET() {
     comptes: comptes.map((c) => ({
       ...c,
       fiches: fiches.filter((f) => f.compte_id === c.id).map((f) => f.fiche_id),
-      metiers: metiers.filter((m) => m.compte_id === c.id).map((m) => m.metier)
+      metiers: metiers.filter((m) => m.compte_id === c.id).map((m) => m.metier),
+      sites: liens.filter((l) => l.compte_id === c.id).map((l) => l.site_id)
     })),
+    sites,
     profils,
     metiers: [...vus.values()].sort((a, b) => a.localeCompare(b, 'fr')),
     clients

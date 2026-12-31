@@ -16,6 +16,24 @@ function age(date) {
   return a;
 }
 
+const MOIS_FR = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+const JOURS_FR = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+
+function libelleMois(m) {
+  const [y, mm] = m.split('-').map(Number);
+  return `${MOIS_FR[mm - 1]} ${y}`;
+}
+
+function decalerMois(m, n) {
+  const [y, mm] = m.split('-').map(Number);
+  const d = new Date(Date.UTC(y, mm - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+function formatHeures(h) {
+  return `${Number(h || 0).toFixed(2).replace('.', ',')} h`;
+}
+
 function dateFr(date) {
   if (!date) return '—';
   const [y, m, d] = date.split('-');
@@ -29,6 +47,34 @@ export default function PortailClient() {
   const [poste, setPoste] = useState('');
   const [recherche, setRecherche] = useState('');
   const [book, setBook] = useState(null); // { profil, index }
+  const [vue, setVue] = useState('profils');
+  const [mois, setMois] = useState(() => new Date().toISOString().slice(0, 7));
+  const [pointages, setPointages] = useState(null);
+  const [siteFiltre, setSiteFiltre] = useState('');
+
+  // Pointage horaire des sites rattaches (sans taux ni montant).
+  useEffect(() => {
+    if (vue !== 'pointages') return;
+    let annule = false;
+    setPointages(null);
+    (async () => {
+      const res = await fetch(`/api/client/pointages?mois=${mois}`);
+      if (res.status === 401) {
+        window.location.href = '/';
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!annule) setPointages(res.ok ? data : { vacations: [], sites: [], erreur: data.erreur || 'Chargement impossible.' });
+    })();
+    return () => {
+      annule = true;
+    };
+  }, [vue, mois]);
+
+  const vacationsFiltrees = useMemo(
+    () => (pointages ? pointages.vacations.filter((v) => !siteFiltre || String(v.site_id) === siteFiltre) : []),
+    [pointages, siteFiltre]
+  );
 
   useEffect(() => {
     (async () => {
@@ -97,7 +143,100 @@ export default function PortailClient() {
       <div className="shell section-gap">
         {erreur && <div className="alert alert-error">{erreur}</div>}
         {!donnees && !erreur && <div className="muted">Chargement...</div>}
-        {donnees && (
+        {donnees && donnees.sites.length > 0 && (
+          <div className="tabs" style={{ marginBottom: 16 }}>
+            <div className={`tab ${vue === 'profils' ? 'active' : ''}`} onClick={() => setVue('profils')}>
+              Profils
+            </div>
+            <div className={`tab ${vue === 'pointages' ? 'active' : ''}`} onClick={() => setVue('pointages')}>
+              Pointages
+            </div>
+          </div>
+        )}
+
+        {donnees && vue === 'pointages' && (
+          <div className="card">
+            <div className="flex-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+              <div className="card-title" style={{ margin: 0 }}>
+                Pointage des vacations
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <button className="btn btn-secondary btn-sm" onClick={() => setMois((m) => decalerMois(m, -1))}>
+                  &larr;
+                </button>
+                <div style={{ fontWeight: 700, minWidth: 130, textAlign: 'center' }}>{libelleMois(mois)}</div>
+                <button className="btn btn-secondary btn-sm" onClick={() => setMois((m) => decalerMois(m, 1))}>
+                  &rarr;
+                </button>
+              </div>
+            </div>
+            {donnees.sites.length > 1 && (
+              <div className="field" style={{ maxWidth: 280, marginTop: 12 }}>
+                <label>Site</label>
+                <select value={siteFiltre} onChange={(e) => setSiteFiltre(e.target.value)}>
+                  <option value="">Tous les sites</option>
+                  {donnees.sites.map((s) => (
+                    <option key={s.id} value={s.id}>{s.nom}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {!pointages && <div className="muted" style={{ marginTop: 12 }}>Chargement...</div>}
+            {pointages?.erreur && <div className="alert alert-error">{pointages.erreur}</div>}
+            {pointages && !pointages.erreur && (
+              <>
+                <div className="muted small" style={{ margin: '10px 0' }}>
+                  {vacationsFiltrees.length} vacation(s) &middot; {formatHeures(vacationsFiltrees.reduce((a, v) => a + v.heures, 0))}
+                </div>
+                {vacationsFiltrees.length === 0 ? (
+                  <div className="empty-state">Aucune vacation declaree ce mois-ci.</div>
+                ) : (
+                  <div className="table-wrap" style={{ maxHeight: 560 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Salarie</th>
+                          <th>Poste</th>
+                          {donnees.sites.length > 1 && <th>Site</th>}
+                          <th>Debut</th>
+                          <th>Fin</th>
+                          <th style={{ textAlign: 'right' }}>Heures</th>
+                          <th>Statut</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {vacationsFiltrees.map((v) => (
+                          <tr key={v.id}>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              {JOURS_FR[new Date(v.date + 'T00:00:00').getDay()]} {dateFr(v.date)}
+                            </td>
+                            <td data-no-translate="">{v.prenom} {v.nom}</td>
+                            <td data-no-translate="">{v.poste}</td>
+                            {donnees.sites.length > 1 && <td data-no-translate="">{v.site}</td>}
+                            <td>{v.heure_debut}</td>
+                            <td>{v.heure_fin}</td>
+                            <td style={{ textAlign: 'right' }}>{formatHeures(v.heures)}</td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              <span className={`pill ${v.valide ? 'pill-success' : 'pill-warning'}`}>{v.valide ? 'Validee' : 'En attente'}</span>
+                              {v.modifie && (
+                                <span className="pill pill-danger" style={{ marginLeft: 4 }} title="Horaires corriges par le responsable">
+                                  Modifie
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {donnees && vue === 'profils' && (
           <>
             <div className="card">
               <div className="card-title">

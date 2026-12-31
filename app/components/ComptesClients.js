@@ -12,7 +12,7 @@ export default function ComptesClients() {
   const [message, setMessage] = useState('');
   const [form, setForm] = useState({ identifiant: '', code: '', nom: '', client_id: '' });
   const [ouvert, setOuvert] = useState(null);
-  const [selection, setSelection] = useState({ fiches: [], metiers: [] });
+  const [selection, setSelection] = useState({ fiches: [], metiers: [], sites: [] });
   const [recherche, setRecherche] = useState('');
 
   const charger = useCallback(async () => {
@@ -49,13 +49,13 @@ export default function ComptesClients() {
     setForm({ identifiant: '', code: '', nom: '', client_id: '' });
     setMessage('Compte client cree.');
     await charger();
-    ouvrir({ id: r.id, fiches: [], metiers: [] });
+    ouvrir({ id: r.id, fiches: [], metiers: [], sites: [], client_id: Number(form.client_id) || null });
   }
 
   function ouvrir(compte) {
     if (ouvert === compte.id) return setOuvert(null);
     setOuvert(compte.id);
-    setSelection({ fiches: compte.fiches, metiers: compte.metiers });
+    setSelection({ fiches: compte.fiches, metiers: compte.metiers, sites: compte.sites || [] });
     setRecherche('');
   }
 
@@ -153,7 +153,7 @@ export default function ComptesClients() {
                   <div className="list-row-sub">
                     Identifiant : <span data-no-translate="">{c.identifiant}</span>
                     {c.client ? <> &middot; Client : <span data-no-translate="">{c.client}</span></> : null} &middot;{' '}
-                    {c.fiches.length} profil(s), {c.metiers.length} metier(s)
+                    {c.fiches.length} profil(s), {c.metiers.length} metier(s), {(c.sites || []).length} site(s) rattache(s)
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -170,6 +170,38 @@ export default function ComptesClients() {
 
               {ouvert === c.id && (
                 <div style={{ padding: '12px 4px 18px' }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>Sites rattaches (pointages visibles)</div>
+                  <div className="muted small" style={{ marginBottom: 6 }}>
+                    Le client voit le pointage horaire des vacations declarees sur ces sites (date, salarie, poste, horaires, heures,
+                    statut), sans taux horaire ni montant.
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14, alignItems: 'center' }}>
+                    {donnees.sites.map((st) => (
+                      <span
+                        key={st.id}
+                        className={`pill ${selection.sites.includes(st.id) ? 'pill-info' : ''}`}
+                        style={{ cursor: 'pointer', opacity: selection.sites.includes(st.id) ? 1 : 0.6 }}
+                        onClick={() => basculer('sites', st.id)}
+                      >
+                        {selection.sites.includes(st.id) ? '✓ ' : ''}<span data-no-translate="">{st.nom}</span>
+                      </span>
+                    ))}
+                    {c.client_id && donnees.sites.some((st) => st.client_id === c.client_id) && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() =>
+                          setSelection((s) => ({
+                            ...s,
+                            sites: [...new Set([...s.sites, ...donnees.sites.filter((st) => st.client_id === c.client_id).map((st) => st.id)])]
+                          }))
+                        }
+                      >
+                        Ajouter les sites du client
+                      </button>
+                    )}
+                  </div>
+
                   <div style={{ fontWeight: 700, marginBottom: 6 }}>Metiers visibles (tous les profils de ce poste)</div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
                     {donnees.metiers.map((m) => (

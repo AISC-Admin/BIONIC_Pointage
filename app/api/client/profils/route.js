@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import { requireClientSession } from '@/lib/auth';
-import { ensureComptesClientsSchema, profilsVisibles } from '@/lib/comptesClients';
+import { ensureComptesClientsSchema, profilsVisibles, sitesDuCompte } from '@/lib/comptesClients';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,8 +15,10 @@ export async function GET() {
   const { rows } = await sql`SELECT id, nom, identifiant FROM comptes_clients WHERE id = ${session.compteClientId} AND actif = true;`;
   if (rows.length === 0) return NextResponse.json({ erreur: 'Compte desactive.' }, { status: 401 });
   const profils = await profilsVisibles(session.compteClientId);
+  const sites = await sitesDuCompte(session.compteClientId);
   return NextResponse.json({
     compte: { nom: rows[0].nom || rows[0].identifiant },
+    sites,
     profils: profils.map((p) => ({
       id: p.id,
       nom: p.nom,
