@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Brand } from '../components/Brand';
 import TraducteurAdmin, { useLangueAdmin, SelecteurLangueAdmin } from '../components/TraducteurAdmin';
 
@@ -51,6 +51,29 @@ export default function PortailClient() {
   const [mois, setMois] = useState(() => new Date().toISOString().slice(0, 7));
   const [pointages, setPointages] = useState(null);
   const [siteFiltre, setSiteFiltre] = useState('');
+  const [signaler, setSignaler] = useState(null); // { shift_id, motif, message }
+  const [sigEtat, setSigEtat] = useState(null); // { type, texte }
+  const [rechargePointages, setRechargePointages] = useState(0);
+
+  // Signalement d'une erreur ou d'une objection sur une vacation declaree :
+  // remonte au responsable (onglet Anomalies + pastille sur la vacation).
+  async function envoyerSignalement(e) {
+    e.preventDefault();
+    setSigEtat(null);
+    const res = await fetch('/api/client/signalements', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(signaler)
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setSigEtat({ type: 'error', texte: d.erreur || 'Signalement non envoye.' });
+      return;
+    }
+    setSignaler(null);
+    setSigEtat({ type: 'success', texte: 'Signalement envoye au responsable.' });
+    setRechargePointages((n) => n + 1);
+  }
 
   // Pointage horaire des sites rattaches (sans taux ni montant).
   useEffect(() => {
@@ -69,7 +92,7 @@ export default function PortailClient() {
     return () => {
       annule = true;
     };
-  }, [vue, mois]);
+  }, [vue, mois, rechargePointages]);
 
   const vacationsFiltrees = useMemo(
     () => (pointages ? pointages.vacations.filter((v) => !siteFiltre || String(v.site_id) === siteFiltre) : []),
@@ -143,13 +166,50 @@ export default function PortailClient() {
       <div className="shell section-gap">
         {erreur && <div className="alert alert-error">{erreur}</div>}
         {!donnees && !erreur && <div className="muted">Chargement...</div>}
-        {donnees && donnees.sites.length > 0 && (
+        {donnees && (donnees.sites.length > 0 || donnees.documents.length > 0) && (
           <div className="tabs" style={{ marginBottom: 16 }}>
             <div className={`tab ${vue === 'profils' ? 'active' : ''}`} onClick={() => setVue('profils')}>
               Profils
             </div>
-            <div className={`tab ${vue === 'pointages' ? 'active' : ''}`} onClick={() => setVue('pointages')}>
-              Pointages
+            {donnees.sites.length > 0 && (
+              <div className={`tab ${vue === 'pointages' ? 'active' : ''}`} onClick={() => setVue('pointages')}>
+                Pointages
+              </div>
+            )}
+            {donnees.documents.length > 0 && (
+              <div className={`tab ${vue === 'documents' ? 'active' : ''}`} onClick={() => setVue('documents')}>
+                Documents ({donnees.documents.length})
+              </div>
+            )}
+          </div>
+        )}
+
+        {donnees && vue === 'documents' && (
+          <div className="card">
+            <div className="card-title">Vos documents</div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Fichier</th>
+                    <th>Ajoute le</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {donnees.documents.map((d) => (
+                    <tr key={d.id}>
+                      <td style={{ fontWeight: 600 }}>{d.type}</td>
+                      <td style={{ whiteSpace: 'normal' }}>
+                        <a href={`/api/client/fichier?type=compte&id=${d.id}`} target="_blank" rel="noreferrer" data-no-translate="">
+                          {d.nom || 'Ouvrir'}
+                        </a>
+                      </td>
+                      <td>{dateFr(d.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
@@ -188,6 +248,9 @@ export default function PortailClient() {
                 <div className="muted small" style={{ margin: '10px 0' }}>
                   {vacationsFiltrees.length} vacation(s) &middot; {formatHeures(vacationsFiltrees.reduce((a, v) => a + v.heures, 0))}
                 </div>
+                {sigEtat && (
+                  <div className={`alert ${sigEtat.type === 'error' ? 'alert-error' : 'alert-success'}`}>{sigEtat.texte}</div>
+                )}
                 {vacationsFiltrees.length === 0 ? (
                   <div className="empty-state">Aucune vacation declaree ce mois-ci.</div>
                 ) : (
@@ -203,11 +266,13 @@ export default function PortailClient() {
                           <th>Fin</th>
                           <th style={{ textAlign: 'right' }}>Heures</th>
                           <th>Statut</th>
+                          <th></th>
                         </tr>
                       </thead>
                       <tbody>
                         {vacationsFiltrees.map((v) => (
-                          <tr key={v.id}>
+                          <Fragment key={v.id}>
+                          <tr>
                             <td style={{ whiteSpace: 'nowrap' }}>
                               {JOURS_FR[new Date(v.date + 'T00:00:00').getDay()]} {dateFr(v.date)}
                             </td>
@@ -224,8 +289,66 @@ export default function PortailClient() {
                                   Modifie
                                 </span>
                               )}
+                              {v.signalements.some((sg) => sg.statut === 'ouvert') && (
+                                <span className="pill pill-danger" style={{ marginLeft: 4 }}>Signalee</span>
+                              )}
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => {
+                                  setSigEtat(null);
+                                  setSignaler((sg) => (sg?.shift_id === v.id ? null : { shift_id: v.id, motif: pointages.motifs[0], message: '' }));
+                                }}
+                              >
+                                {signaler?.shift_id === v.id ? 'Annuler' : 'Signaler'}
+                              </button>
                             </td>
                           </tr>
+                          {(v.signalements.length > 0 || signaler?.shift_id === v.id) && (
+                            <tr>
+                              <td colSpan={donnees.sites.length > 1 ? 9 : 8} style={{ background: 'var(--surface-2)', whiteSpace: 'normal' }}>
+                                {v.signalements.map((sg) => (
+                                  <div key={sg.id} className="small" style={{ marginBottom: 6 }}>
+                                    <span className={`pill ${sg.statut === 'ouvert' ? 'pill-warning' : 'pill-success'}`}>
+                                      {sg.statut === 'ouvert' ? 'En cours de traitement' : 'Traitee'}
+                                    </span>{' '}
+                                    <b>{sg.motif}</b> &middot; le {sg.le}
+                                    {sg.message && <> &middot; <span data-no-translate="">{sg.message}</span></>}
+                                    {sg.reponse && (
+                                      <div style={{ marginTop: 2 }}>
+                                        Reponse du responsable : <span data-no-translate="">{sg.reponse}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                                {signaler?.shift_id === v.id && (
+                                  <form onSubmit={envoyerSignalement} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                                    <div className="field" style={{ margin: 0, minWidth: 240 }}>
+                                      <label>Motif</label>
+                                      <select value={signaler.motif} onChange={(e) => setSignaler((s) => ({ ...s, motif: e.target.value }))}>
+                                        {pointages.motifs.map((m) => (
+                                          <option key={m} value={m}>{m}</option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                    <div className="field" style={{ margin: 0, flex: 1, minWidth: 240 }}>
+                                      <label>Description</label>
+                                      <textarea
+                                        rows={2}
+                                        placeholder="Decrivez l'erreur ou votre objection (horaires reels, absence...)"
+                                        value={signaler.message}
+                                        onChange={(e) => setSignaler((s) => ({ ...s, message: e.target.value }))}
+                                        required={signaler.motif === 'Autre'}
+                                      />
+                                    </div>
+                                    <button className="btn btn-primary btn-sm" type="submit">Envoyer le signalement</button>
+                                  </form>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                          </Fragment>
                         ))}
                       </tbody>
                     </table>

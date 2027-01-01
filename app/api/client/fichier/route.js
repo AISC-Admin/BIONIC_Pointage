@@ -30,8 +30,16 @@ export async function GET(request) {
     `;
     ligne = rows[0];
   }
+  if (type === 'compte') {
+    // Document depose par le responsable pour CE compte client.
+    const { rows } = await sql`
+      SELECT url, nom FROM comptes_clients_documents
+      WHERE id = ${Number(q.get('id')) || 0} AND compte_id = ${session.compteClientId};
+    `;
+    ligne = rows[0] ? { ...rows[0], compte: true } : null;
+  }
   if (!ligne || !ligne.url) return new Response('Fichier introuvable.', { status: 404 });
-  if (!(await ficheVisible(session.compteClientId, ligne.fiche_id))) {
+  if (!ligne.compte && !(await ficheVisible(session.compteClientId, ligne.fiche_id))) {
     return new Response('Acces refuse.', { status: 403 });
   }
   const resultat = await get(ligne.url, { access: 'private' });

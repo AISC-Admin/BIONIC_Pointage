@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
 import { requireAdminSession } from '@/lib/auth';
+import { ensureComptesClientsSchema } from '@/lib/comptesClients';
 
 // GET /api/admin/anomalies?mois=YYYY-MM
 //
@@ -184,5 +185,23 @@ export async function GET(request) {
 
   anomalies.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.nom.localeCompare(b.nom)));
 
-  return NextResponse.json({ mois, anomalies });
+  // Signalements des comptes clients sur les vacations du mois.
+  await ensureComptesClientsSchema();
+  const { rows: signalements } = await sql`
+    SELECT sg.id, sg.motif, sg.message, sg.statut, sg.reponse,
+           to_char(sg.created_at AT TIME ZONE 'Europe/Paris', 'DD/MM/YYYY HH24:MI') AS le,
+           sh.id AS shift_id, to_char(sh.shift_date, 'YYYY-MM-DD') AS shift_date, sh.heure_debut, sh.heure_fin,
+           e.nom, e.prenom, st.nom AS site, po.nom AS poste,
+           coalesce(cc.nom, cc.identifiant) AS compte
+    FROM signalements_clients sg
+    JOIN shifts sh ON sh.id = sg.shift_id
+    JOIN employees e ON e.id = sh.employee_id
+    JOIN sites st ON st.id = sh.site_id
+    JOIN postes po ON po.id = sh.poste_id
+    LEFT JOIN comptes_clients cc ON cc.id = sg.compte_id
+    WHERE to_char(sh.shift_date, 'YYYY-MM') = ${mois}
+    ORDER BY (sg.statut = 'ouvert') DESC, sg.created_at DESC;
+  `;
+
+  return NextResponse.json({ mois, anomalies, signalements });
 }

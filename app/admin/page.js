@@ -129,6 +129,8 @@ export default function AdminPage() {
   const [filtreSite, setFiltreSite] = useState('');
   const [planning, setPlanning] = useState([]);
   const [anomalies, setAnomalies] = useState([]);
+  const [signalements, setSignalements] = useState([]);
+  const [reponsesSig, setReponsesSig] = useState({});
 
   // Numero de la derniere demande de chargement : une reponse arrivee en
   // retard (mois precedent) ne doit pas ecraser celle du mois affiche.
@@ -166,7 +168,11 @@ export default function AdminPage() {
     if (rSites.ok) setSites((await rSites.json()).sites);
     if (rPostes.ok) setPostes((await rPostes.json()).postes);
     if (rPlanning.ok) setPlanning((await rPlanning.json()).planning);
-    if (rAnomalies.ok) setAnomalies((await rAnomalies.json()).anomalies);
+    if (rAnomalies.ok) {
+      const dA = await rAnomalies.json();
+      setAnomalies(dA.anomalies);
+      setSignalements(dA.signalements || []);
+    }
   }, [mois, filtreEmploye, filtreSite]);
 
   useEffect(() => {
@@ -197,6 +203,22 @@ export default function AdminPage() {
   async function deconnexion() {
     await fetch('/api/auth/logout', { method: 'POST' });
     setConnecte(false);
+  }
+
+  // Traitement d'une alerte client (onglet Anomalies) : la reponse est
+  // visible par le client dans son espace.
+  async function traiterSignalement(id, statut) {
+    const res = await fetch(`/api/admin/signalements/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ statut, reponse: statut === 'traite' ? reponsesSig[id] || '' : '' })
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      window.alert(d.erreur || 'Operation impossible.');
+      return;
+    }
+    chargerTout();
   }
 
   async function toggleValide(id, valide) {
@@ -943,9 +965,9 @@ export default function AdminPage() {
                 onClick={() => setOnglet(o.id)}
               >
                 {o.label}
-                {o.id === 'anomalies' && anomalies.length > 0 && (
+                {o.id === 'anomalies' && anomalies.length + signalements.filter((x) => x.statut === 'ouvert').length > 0 && (
                   <span className="pill pill-danger" style={{ marginLeft: 6 }}>
-                    {anomalies.length}
+                    {anomalies.length + signalements.filter((x) => x.statut === 'ouvert').length}
                   </span>
                 )}
               </div>
@@ -1111,6 +1133,16 @@ export default function AdminPage() {
                         <div className="list-row-amount">{formatEuros(v.montant)}</div>
                         {/* Deux pastilles distinctes : "Modifie" (horaires corriges par le
                             responsable) ET le statut de validation, toujours visible. */}
+                        {v.alertes_client > 0 && (
+                          <span
+                            className="pill pill-danger"
+                            style={{ cursor: 'pointer' }}
+                            title={v.alertes_detail || ''}
+                            onClick={() => setOnglet('anomalies')}
+                          >
+                            Alerte Client remontee
+                          </span>
+                        )}
                         {v.modifie_par_manager && (
                           <span className="pill pill-danger" title="Horaires corriges par le responsable">
                             Modifie
@@ -1664,6 +1696,70 @@ export default function AdminPage() {
                     </tr>
                   </tfoot>
                 </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {onglet === 'anomalies' && (
+          <div className="card">
+            <div className="card-title">Alertes remontees par les clients ({libelleMois(mois)})</div>
+            <div className="small muted" style={{ marginBottom: 14 }}>
+              Erreurs ou objections signalees par les comptes clients sur les vacations declarees dans leurs sites. Votre reponse est
+              visible par le client.
+            </div>
+            {signalements.length === 0 && <div className="empty-state">Aucune alerte client ce mois-ci.</div>}
+            {signalements.length > 0 && (
+              <div className="list">
+                {signalements.map((sg) => (
+                  <div className="list-row" key={sg.id} style={{ alignItems: 'flex-start' }}>
+                    <div className="list-row-main">
+                      <div className="list-row-title">
+                        <span data-no-translate="">{sg.prenom ? `${sg.prenom} ${sg.nom}` : sg.nom}</span>
+                        <span className={`pill ${sg.statut === 'ouvert' ? 'pill-danger' : 'pill-success'}`} style={{ marginLeft: 8 }}>
+                          {sg.statut === 'ouvert' ? 'Alerte Client remontee' : 'Traitee'}
+                        </span>
+                        <span className="pill pill-warning" style={{ marginLeft: 6 }}>{sg.motif}</span>
+                      </div>
+                      <div className="list-row-sub">
+                        Vacation du {sg.shift_date.split('-').reverse().join('/')} &middot; <span data-no-translate="">{sg.site}</span> &middot;{' '}
+                        <span data-no-translate="">{sg.poste}</span> &middot; {sg.heure_debut}&ndash;{sg.heure_fin}
+                      </div>
+                      <div className="list-row-sub">
+                        Signale par <span data-no-translate="">{sg.compte || '?'}</span> le {sg.le}
+                      </div>
+                      {sg.message && (
+                        <div style={{ marginTop: 6, padding: '8px 10px', background: 'var(--surface-2)', borderRadius: 8, whiteSpace: 'pre-wrap' }} data-no-translate="">
+                          {sg.message}
+                        </div>
+                      )}
+                      {sg.statut === 'traite' && sg.reponse && (
+                        <div className="small" style={{ marginTop: 6 }}>
+                          Reponse : <span data-no-translate="">{sg.reponse}</span>
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 220 }}>
+                      {sg.statut === 'ouvert' ? (
+                        <>
+                          <textarea
+                            rows={2}
+                            placeholder="Reponse au client (optionnel)"
+                            value={reponsesSig[sg.id] || ''}
+                            onChange={(e) => setReponsesSig((r) => ({ ...r, [sg.id]: e.target.value }))}
+                          />
+                          <button className="btn btn-primary btn-sm" onClick={() => traiterSignalement(sg.id, 'traite')}>
+                            Marquer comme traitee
+                          </button>
+                        </>
+                      ) : (
+                        <button className="btn btn-secondary btn-sm" onClick={() => traiterSignalement(sg.id, 'ouvert')}>
+                          Rouvrir
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>

@@ -16,9 +16,14 @@ export async function GET() {
   if (rows.length === 0) return NextResponse.json({ erreur: 'Compte desactive.' }, { status: 401 });
   const profils = await profilsVisibles(session.compteClientId);
   const sites = await sitesDuCompte(session.compteClientId);
+  const { rows: documents } = await sql`
+    SELECT id, type, nom, to_char(created_at, 'YYYY-MM-DD') AS created_at
+    FROM comptes_clients_documents WHERE compte_id = ${session.compteClientId} ORDER BY created_at DESC, id DESC;
+  `;
   return NextResponse.json({
     compte: { nom: rows[0].nom || rows[0].identifiant },
     sites,
+    documents,
     profils: profils.map((p) => ({
       id: p.id,
       nom: p.nom,

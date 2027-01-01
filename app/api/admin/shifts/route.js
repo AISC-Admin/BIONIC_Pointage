@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
 import { requireAdminSession } from '@/lib/auth';
+import { ensureComptesClientsSchema } from '@/lib/comptesClients';
 
 // GET /api/admin/shifts?mois=YYYY-MM&employee_id=&site_id=
 export async function GET(request) {
   const session = await requireAdminSession();
   if (!session) return NextResponse.json({ erreur: 'Acces refuse.' }, { status: 403 });
   await ensureSchema();
+  await ensureComptesClientsSchema();
 
   const { searchParams } = new URL(request.url);
   const mois = searchParams.get('mois') || new Date().toISOString().slice(0, 7);
@@ -16,7 +18,10 @@ export async function GET(request) {
   const { rows } = await sql`
     SELECT s.id, s.employee_id, e.nom, e.prenom, s.shift_date, s.heure_debut, s.heure_fin,
            s.duree_heures, s.taux_horaire, s.montant, s.valide, s.modifie_par_manager,
-           st.nom AS site, po.nom AS poste
+           st.nom AS site, po.nom AS poste,
+           (SELECT COUNT(*)::int FROM signalements_clients sg WHERE sg.shift_id = s.id AND sg.statut = 'ouvert') AS alertes_client,
+           (SELECT string_agg(sg.motif || coalesce(' : ' || sg.message, ''), ' | ' ORDER BY sg.id)
+              FROM signalements_clients sg WHERE sg.shift_id = s.id AND sg.statut = 'ouvert') AS alertes_detail
     FROM shifts s
     JOIN employees e ON e.id = s.employee_id
     JOIN sites st ON st.id = s.site_id

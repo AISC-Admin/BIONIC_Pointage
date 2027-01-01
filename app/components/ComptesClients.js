@@ -1,6 +1,129 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { upload } from '@vercel/blob/client';
+import { TYPES_DOCUMENTS_CLIENT } from '@/lib/constantesClients';
+
+function nomFichierSur(nom) {
+  return nom.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_');
+}
+
+// Documents deposes pour un compte client (contrat, avenant, planning,
+// fiche de poste, piece d'identite salarie, facture...). Le client les
+// retrouve dans l'onglet Documents de son espace.
+function DocumentsCompte({ compteId }) {
+  const [documents, setDocuments] = useState(null);
+  const [type, setType] = useState(TYPES_DOCUMENTS_CLIENT[0]);
+  const [envoi, setEnvoi] = useState(false);
+  const [erreur, setErreur] = useState(null);
+
+  const charger = useCallback(async () => {
+    const res = await fetch(`/api/admin/comptes-clients/${compteId}/documents`);
+    setDocuments(res.ok ? (await res.json()).documents : []);
+  }, [compteId]);
+
+  useEffect(() => {
+    charger();
+  }, [charger]);
+
+  async function ajouter(e) {
+    const fichiers = [...(e.target.files || [])];
+    e.target.value = '';
+    if (fichiers.length === 0) return;
+    setErreur(null);
+    setEnvoi(true);
+    try {
+      for (const f of fichiers) {
+        if (f.size > 10 * 1024 * 1024) {
+          setErreur(`${f.name} : le document depasse 10 Mo.`);
+          continue;
+        }
+        const blob = await upload(`clients/comptes/${compteId}/${nomFichierSur(f.name)}`, f, {
+          access: 'private',
+          handleUploadUrl: '/api/admin/base-salaries/upload'
+        });
+        const res = await fetch(`/api/admin/comptes-clients/${compteId}/documents`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type, nom: f.name, url: blob.url })
+        });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          setErreur(d.erreur || 'Document non enregistre.');
+        }
+      }
+    } catch (err) {
+      setErreur(`Envoi interrompu : ${err.message}`);
+    } finally {
+      setEnvoi(false);
+      charger();
+    }
+  }
+
+  async function supprimer(d) {
+    if (!window.confirm(`Supprimer le document ${d.type} (${d.nom || ''}) ?`)) return;
+    await fetch(`/api/admin/comptes-clients/documents/${d.id}`, { method: 'DELETE' });
+    charger();
+  }
+
+  return (
+    <div style={{ padding: '12px 4px 18px' }}>
+      <div style={{ fontWeight: 700, marginBottom: 4 }}>Documents du compte client</div>
+      <div className="muted small" style={{ marginBottom: 8 }}>
+        Le client retrouve ces documents dans l&apos;onglet Documents de son espace.
+      </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 10 }}>
+        <div className="field" style={{ margin: 0, minWidth: 220 }}>
+          <label>Type de document</label>
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            {TYPES_DOCUMENTS_CLIENT.map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
+        </div>
+        <label className="btn btn-primary btn-sm" style={{ margin: 0, cursor: envoi ? 'wait' : 'pointer', textTransform: 'none', letterSpacing: 0, color: '#fff' }}>
+          {envoi ? 'Envoi...' : 'Ajouter un document'}
+          <input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,image/*" multiple onChange={ajouter} disabled={envoi} hidden />
+        </label>
+      </div>
+      {erreur && <div className="alert alert-error">{erreur}</div>}
+      {!documents ? (
+        <div className="muted small">Chargement...</div>
+      ) : documents.length === 0 ? (
+        <div className="muted small">Aucun document.</div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Fichier</th>
+                <th>Ajoute le</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {documents.map((d) => (
+                <tr key={d.id}>
+                  <td style={{ fontWeight: 600 }}>{d.type}</td>
+                  <td style={{ whiteSpace: 'normal' }}>
+                    <a href={`/api/admin/base-salaries/fichier?url=${encodeURIComponent(d.url)}`} target="_blank" rel="noreferrer" data-no-translate="">
+                      {d.nom || 'Ouvrir'}
+                    </a>
+                  </td>
+                  <td>{d.created_at.split('-').reverse().join('/')}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    <button className="btn btn-danger btn-sm" onClick={() => supprimer(d)}>Supprimer</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // Onglet "Comptes clients" : le responsable cree des acces (identifiant +
 // code) pour ses clients et choisit, pour chacun, les profils de la base
@@ -12,6 +135,7 @@ export default function ComptesClients() {
   const [message, setMessage] = useState('');
   const [form, setForm] = useState({ identifiant: '', code: '', nom: '', client_id: '' });
   const [ouvert, setOuvert] = useState(null);
+  const [docsOuvert, setDocsOuvert] = useState(null);
   const [selection, setSelection] = useState({ fiches: [], metiers: [], sites: [] });
   const [recherche, setRecherche] = useState('');
 
@@ -160,6 +284,9 @@ export default function ComptesClients() {
                   <button className="btn btn-primary btn-sm" onClick={() => ouvrir(c)}>
                     {ouvert === c.id ? 'Fermer' : 'Profils visibles'}
                   </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => setDocsOuvert((d) => (d === c.id ? null : c.id))}>
+                    {docsOuvert === c.id ? 'Fermer les documents' : 'Documents'}
+                  </button>
                   <button className="btn btn-secondary btn-sm" onClick={() => nouveauCode(c)}>Nouveau code</button>
                   <button className="btn btn-secondary btn-sm" onClick={() => modifier(c.id, { actif: !c.actif })}>
                     {c.actif ? 'Desactiver' : 'Activer'}
@@ -167,6 +294,8 @@ export default function ComptesClients() {
                   <button className="btn btn-danger btn-sm" onClick={() => supprimer(c)}>Supprimer</button>
                 </div>
               </div>
+
+              {docsOuvert === c.id && <DocumentsCompte compteId={c.id} />}
 
               {ouvert === c.id && (
                 <div style={{ padding: '12px 4px 18px' }}>

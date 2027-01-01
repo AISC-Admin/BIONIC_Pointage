@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireClientSession } from '@/lib/auth';
-import { sitesDuCompte, pointagesDuCompte } from '@/lib/comptesClients';
+import { sitesDuCompte, pointagesDuCompte, signalementsDesVacations, MOTIFS_SIGNALEMENT } from '@/lib/comptesClients';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +12,8 @@ export async function GET(request) {
   let mois = new URL(request.url).searchParams.get('mois') || '';
   if (!/^\d{4}-\d{2}$/.test(mois)) mois = new Date().toISOString().slice(0, 7);
   const sites = await sitesDuCompte(session.compteClientId);
-  const vacations = sites.length ? await pointagesDuCompte(session.compteClientId, mois) : [];
-  return NextResponse.json({ mois, sites, vacations });
+  const brutes = sites.length ? await pointagesDuCompte(session.compteClientId, mois) : [];
+  const sig = await signalementsDesVacations(brutes.map((v) => v.id));
+  const vacations = brutes.map((v) => ({ ...v, signalements: sig.get(v.id) || [] }));
+  return NextResponse.json({ mois, sites, vacations, motifs: MOTIFS_SIGNALEMENT });
 }
