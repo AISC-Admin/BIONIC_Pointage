@@ -23,11 +23,11 @@ export async function PATCH(request, { params }) {
   const { id } = await params;
   const body = await request.json();
 
-  const champsVacation = ['heure_debut', 'heure_fin', 'shift_date', 'site_id', 'poste_id', 'pause_minutes'];
+  const champsVacation = ['heure_debut', 'heure_fin', 'shift_date', 'site_id', 'poste_id', 'pause_minutes', 'taux_horaire'];
   if (champsVacation.some((c) => body[c] !== undefined)) {
     const { rows } = await sql`
       SELECT employee_id, heure_debut, heure_fin, to_char(shift_date, 'YYYY-MM-DD') AS shift_date,
-             site_id, poste_id, taux_horaire, pause_minutes
+             site_id, poste_id, taux_horaire, pause_minutes, taux_force
       FROM shifts WHERE id = ${id} LIMIT 1;
     `;
     if (rows.length === 0) {
@@ -51,10 +51,24 @@ export async function PATCH(request, { params }) {
     const { rows: posteRows } = await sql`SELECT taux_horaire FROM postes WHERE id = ${posteId};`;
     if (posteRows.length === 0) return NextResponse.json({ erreur: 'Poste introuvable.' }, { status: 400 });
 
-    // Taux fige sur la vacation, recalcule si le poste ou le site change
-    // (taux du salarie sur le site, sinon personnel, sinon du poste).
+    // Taux de la vacation :
+    //  - taux_horaire fourni (nombre)  -> taux saisi a la main (taux_force) ;
+    //  - taux_horaire null / ''        -> retour au taux automatique ;
+    //  - non fourni                    -> taux fige conserve, recalcule si le
+    //    poste ou le site change (sauf taux saisi a la main).
     let taux = Number(existant.taux_horaire);
-    if (posteId !== existant.poste_id || siteId !== existant.site_id) {
+    let tauxForce = existant.taux_force;
+    if (body.taux_horaire !== undefined && body.taux_horaire !== null && body.taux_horaire !== '') {
+      taux = Number(String(body.taux_horaire).replace(',', '.'));
+      if (!Number.isFinite(taux) || taux < 0) {
+        return NextResponse.json({ erreur: 'Le taux horaire doit etre un nombre positif.' }, { status: 400 });
+      }
+      taux = Math.round(taux * 100) / 100;
+      tauxForce = true;
+    } else if (body.taux_horaire !== undefined) {
+      tauxForce = false;
+      taux = (await tauxApplicable(existant.employee_id, siteId, posteId)) ?? Number(posteRows[0].taux_horaire);
+    } else if (!tauxForce && (posteId !== existant.poste_id || siteId !== existant.site_id)) {
       taux = (await tauxApplicable(existant.employee_id, siteId, posteId)) ?? Number(posteRows[0].taux_horaire);
     }
 
@@ -71,6 +85,7 @@ export async function PATCH(request, { params }) {
           poste_id = ${posteId},
           pause_minutes = ${pause},
           taux_horaire = ${taux},
+          taux_force = ${tauxForce},
           duree_heures = ${dureeHeures},
           montant = ${montant},
           modifie_par_manager = true,

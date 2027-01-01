@@ -264,6 +264,8 @@ export default function AdminPage() {
   const [heureFinEdit, setHeureFinEdit] = useState('');
   const [dateEdit, setDateEdit] = useState('');
   const [pauseEdit, setPauseEdit] = useState(0);
+  const [tauxVacEdit, setTauxVacEdit] = useState('');
+  const [tauxVacOrigine, setTauxVacOrigine] = useState({ valeur: '', force: false });
   const [siteEdit, setSiteEdit] = useState('');
   const [posteEdit, setPosteEdit] = useState('');
   const [modifVacationEnCours, setModifVacationEnCours] = useState(false);
@@ -275,6 +277,8 @@ export default function AdminPage() {
     setHeureFinEdit(v.heure_fin);
     setDateEdit(v.date_iso || '');
     setPauseEdit(Number(v.pause_minutes) || 0);
+    setTauxVacEdit(v.taux_horaire != null ? String(Number(v.taux_horaire)) : '');
+    setTauxVacOrigine({ valeur: v.taux_horaire != null ? String(Number(v.taux_horaire)) : '', force: !!v.taux_force });
     setSiteEdit(String(v.site_id || ''));
     setPosteEdit(String(v.poste_id || ''));
     setErreurModifVacation('');
@@ -297,6 +301,16 @@ export default function AdminPage() {
           heure_fin: heureFinEdit,
           shift_date: dateEdit || undefined,
           pause_minutes: pauseEdit,
+          // Taux envoye seulement s'il a ete change (taux saisi a la main) ;
+          // champ vide sur un taux manuel = retour au taux automatique.
+          taux_horaire:
+            tauxVacEdit.trim() === ''
+              ? tauxVacOrigine.force
+                ? null
+                : undefined
+              : tauxVacEdit.trim() !== tauxVacOrigine.valeur
+                ? tauxVacEdit.trim()
+                : undefined,
           site_id: siteEdit ? Number(siteEdit) : undefined,
           poste_id: posteEdit ? Number(posteEdit) : undefined
         })
@@ -1207,6 +1221,11 @@ export default function AdminPage() {
                             Alerte Client remontee
                           </span>
                         )}
+                        {v.taux_force && (
+                          <span className="pill pill-info" title={`${formatEuros(v.taux_horaire)}/h`}>
+                            Taux manuel
+                          </span>
+                        )}
                         {v.modifie_par_manager && (
                           <span className="pill pill-danger" title="Horaires corriges par le responsable">
                             Modifie
@@ -1293,6 +1312,19 @@ export default function AdminPage() {
                                 </option>
                               ))}
                             </select>
+                          </div>
+                          <div className="field" style={{ marginBottom: 0 }}>
+                            <label>Taux (EUR/h)</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              style={{ width: 110 }}
+                              title="Vide = taux automatique (site, taux perso ou poste)"
+                              placeholder="Automatique"
+                              value={tauxVacEdit}
+                              onChange={(e) => setTauxVacEdit(e.target.value)}
+                            />
                           </div>
                           <button
                             className="btn btn-primary btn-sm"
