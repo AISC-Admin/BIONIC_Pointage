@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, Fragment } from 'react';
 import { Brand, CompassRose } from './components/Brand';
 import { LANGUES, LOCALES, traduire, traduireErreur, pluriel } from './i18n';
 
@@ -433,104 +433,122 @@ export default function EmployeePage() {
           {planning.length === 0 ? (
             <div className="empty-state">{t('planningEmptyState')}</div>
           ) : (
-            <div className="list">
-              {planning.map((p) => (
-                <div key={p.id}>
-                <div className="list-row" style={pointage?.id === p.id ? { borderBottom: 'none' } : undefined}>
-                  <div className="list-row-main">
-                    <div className="list-row-title">
-                      {formatDate(p.planning_date, locale)} &middot;{' '}
-                      {p.type === 'repos' ? <span className="pill pill-info">{t('restDay')}</span> : p.site}
-                    </div>
-                    <div className="list-row-sub">
-                      {p.type === 'repos' ? (
-                        p.note || t('restDay')
-                      ) : (
-                        <>
-                          {p.poste && `${p.poste} · `}
-                          {p.heure_debut}&ndash;{p.heure_fin}
-                          {p.note && ` · ${p.note}`}
-                          {p.shift_id &&
-                            (p.shift_heure_debut !== p.heure_debut || p.shift_heure_fin !== p.heure_fin) && (
-                              <> &rarr; {p.shift_heure_debut}&ndash;{p.shift_heure_fin}</>
-                            )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  {p.type !== 'repos' &&
-                    (p.shift_id ? (
-                      <span className={`pill ${p.shift_valide ? 'pill-success' : 'pill-warning'}`} title={p.shift_valide ? '' : t('awaitingApproval')}>
-                        {p.shift_valide ? t('validated') : t('doneTag')}
-                      </span>
-                    ) : (
-                      p.planning_date <= aujourdhuiIso() &&
-                      pointage?.id !== p.id && (
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={() => {
-                            setMessagePlanning(null);
-                            setPointage({ id: p.id, heure_debut: p.heure_debut, heure_fin: p.heure_fin, poste_id: p.poste_id || '' });
-                          }}
-                        >
-                          {t('markDone')}
-                        </button>
-                      )
-                    ))}
-                </div>
-                {pointage?.id === p.id && (
-                  <form className="entry" style={{ marginBottom: 12 }} onSubmit={validerCreneau}>
-                    <div className="small muted" style={{ marginBottom: 10 }}>{t('doneHint')}</div>
-                    <div className="row">
-                      <div className="field">
-                        <label>{t('startLabel')}</label>
-                        <input
-                          type="time"
-                          value={pointage.heure_debut}
-                          onChange={(ev) => setPointage((x) => ({ ...x, heure_debut: ev.target.value }))}
-                          required
-                        />
-                      </div>
-                      <div className="field">
-                        <label>{t('endLabel')}</label>
-                        <input
-                          type="time"
-                          value={pointage.heure_fin}
-                          onChange={(ev) => setPointage((x) => ({ ...x, heure_fin: ev.target.value }))}
-                          required
-                        />
-                      </div>
-                      {!p.poste_id && (
-                        <div className="field">
-                          <label>{t('posteLabel')}</label>
-                          <select
-                            value={pointage.poste_id}
-                            onChange={(ev) => setPointage((x) => ({ ...x, poste_id: ev.target.value }))}
-                            required
-                          >
-                            <option value="">{t('choosePoste')}</option>
-                            {options.postes.map((o) => (
-                              <option key={o.id} value={o.id}>
-                                {o.nom}
-                              </option>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('dayLabel')}</th>
+                    <th>{t('siteLabel')}</th>
+                    <th>{t('posteLabel')}</th>
+                    <th>{t('scheduleLabel')}</th>
+                    <th>{t('noteLabel')}</th>
+                    <th>{t('statusLabel')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {planning.map((p) => (
+                    <Fragment key={p.id}>
+                      <tr style={p.type === 'repos' ? { background: 'var(--surface-2)' } : undefined}>
+                        <td style={{ fontWeight: 600 }}>{formatDate(p.planning_date, locale)}</td>
+                        {p.type === 'repos' ? (
+                          <td colSpan={3}>
+                            <span className="pill pill-info">{t('restDay')}</span>
+                          </td>
+                        ) : (
+                          <>
+                            <td>{p.site}</td>
+                            <td>{p.poste || '—'}</td>
+                            <td>
+                              {p.heure_debut}&ndash;{p.heure_fin}
+                              {p.shift_id &&
+                                (p.shift_heure_debut !== p.heure_debut || p.shift_heure_fin !== p.heure_fin) && (
+                                  <> &rarr; {p.shift_heure_debut}&ndash;{p.shift_heure_fin}</>
+                                )}
+                            </td>
+                          </>
+                        )}
+                        <td style={{ whiteSpace: 'normal', minWidth: 120 }}>{p.note || ''}</td>
+                        <td>
+                          {p.type !== 'repos' &&
+                            (p.shift_id ? (
+                              <span className={`pill ${p.shift_valide ? 'pill-success' : 'pill-warning'}`} title={p.shift_valide ? '' : t('awaitingApproval')}>
+                                {p.shift_valide ? t('validated') : t('doneTag')}
+                              </span>
+                            ) : (
+                              p.planning_date <= aujourdhuiIso() &&
+                              pointage?.id !== p.id && (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => {
+                                    setMessagePlanning(null);
+                                    setPointage({ id: p.id, heure_debut: p.heure_debut, heure_fin: p.heure_fin, poste_id: p.poste_id || '' });
+                                  }}
+                                >
+                                  {t('markDone')}
+                                </button>
+                              )
                             ))}
-                          </select>
-                        </div>
+                        </td>
+                      </tr>
+                      {pointage?.id === p.id && (
+                        <tr>
+                          <td colSpan={6} style={{ whiteSpace: 'normal', background: 'var(--surface-2)' }}>
+                        <form className="entry" style={{ margin: 0 }} onSubmit={validerCreneau}>
+                          <div className="small muted" style={{ marginBottom: 10 }}>{t('doneHint')}</div>
+                          <div className="row">
+                            <div className="field">
+                              <label>{t('startLabel')}</label>
+                              <input
+                                type="time"
+                                value={pointage.heure_debut}
+                                onChange={(ev) => setPointage((x) => ({ ...x, heure_debut: ev.target.value }))}
+                                required
+                              />
+                            </div>
+                            <div className="field">
+                              <label>{t('endLabel')}</label>
+                              <input
+                                type="time"
+                                value={pointage.heure_fin}
+                                onChange={(ev) => setPointage((x) => ({ ...x, heure_fin: ev.target.value }))}
+                                required
+                              />
+                            </div>
+                            {!p.poste_id && (
+                              <div className="field">
+                                <label>{t('posteLabel')}</label>
+                                <select
+                                  value={pointage.poste_id}
+                                  onChange={(ev) => setPointage((x) => ({ ...x, poste_id: ev.target.value }))}
+                                  required
+                                >
+                                  <option value="">{t('choosePoste')}</option>
+                                  {options.postes.map((o) => (
+                                    <option key={o.id} value={o.id}>
+                                      {o.nom}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            <button className="btn btn-primary btn-sm" type="submit" disabled={pointageEnvoi}>
+                              {pointageEnvoi ? t('saving') : t('confirmShift')}
+                            </button>
+                            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setPointage(null)}>
+                              {t('cancel')}
+                            </button>
+                          </div>
+                        </form>
+                          </td>
+                        </tr>
                       )}
-                    </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button className="btn btn-primary btn-sm" type="submit" disabled={pointageEnvoi}>
-                        {pointageEnvoi ? t('saving') : t('confirmShift')}
-                      </button>
-                      <button className="btn btn-secondary btn-sm" type="button" onClick={() => setPointage(null)}>
-                        {t('cancel')}
-                      </button>
-                    </div>
-                  </form>
-                )}
-                </div>
-              ))}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
