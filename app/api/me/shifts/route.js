@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema, calculerDureeHeures } from '@/lib/db';
 import { normaliserPause } from '@/lib/pause';
+import { tauxApplicable } from '@/lib/remuneration';
 import { requireEmployeeSession } from '@/lib/auth';
 import { sitesAutorises, postesAutorises } from '@/lib/affectations';
 
@@ -56,13 +57,6 @@ export async function POST(request) {
     );
   }
 
-  // Le taux personnel du salarie (s'il est renseigne dans sa fiche) prime
-  // sur celui du poste, pour toutes les vacations de cette saisie.
-  const { rows: employeRows } = await sql`
-    SELECT taux_horaire FROM employees WHERE id = ${session.employeeId} LIMIT 1;
-  `;
-  const tauxPersonnel = employeRows[0]?.taux_horaire != null ? Number(employeRows[0].taux_horaire) : null;
-
   // Seuls les sites et postes affectes au salarie sont acceptes.
   const [sitesOk, postesOk] = await Promise.all([
     sitesAutorises(session.employeeId),
@@ -98,7 +92,8 @@ export async function POST(request) {
     if (posteRows.length === 0) {
       return NextResponse.json({ erreur: 'Poste invalide.', code: 'invalid_poste' }, { status: 400 });
     }
-    const tauxHoraire = tauxPersonnel != null ? tauxPersonnel : Number(posteRows[0].taux_horaire);
+    // Taux du salarie sur ce site, sinon taux personnel, sinon taux du poste.
+    const tauxHoraire = (await tauxApplicable(session.employeeId, Number(site_id), Number(poste_id))) ?? Number(posteRows[0].taux_horaire);
     const pause = normaliserPause(entree.pause_minutes);
     const dureeHeures = calculerDureeHeures(heure_debut, heure_fin, pause);
     const montant = Math.round(dureeHeures * tauxHoraire * 100) / 100;

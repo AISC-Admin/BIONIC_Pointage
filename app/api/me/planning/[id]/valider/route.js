@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema, calculerDureeHeures } from '@/lib/db';
 import { normaliserPause } from '@/lib/pause';
+import { tauxApplicable } from '@/lib/remuneration';
 import { requireEmployeeSession } from '@/lib/auth';
 import { postesAutorises } from '@/lib/affectations';
 
@@ -64,13 +65,12 @@ export async function POST(request, { params }) {
     );
   }
 
-  // Meme regle de taux que la saisie manuelle : taux personnel, sinon taux du poste.
-  const { rows: emp } = await sql`SELECT taux_horaire FROM employees WHERE id = ${session.employeeId} LIMIT 1;`;
+  // Meme regle de taux que la saisie manuelle (site, personnel, poste).
   const { rows: poste } = await sql`SELECT taux_horaire FROM postes WHERE id = ${posteId} LIMIT 1;`;
   if (poste.length === 0) {
     return NextResponse.json({ erreur: 'Poste invalide.', code: 'invalid_poste' }, { status: 400 });
   }
-  const taux = emp[0]?.taux_horaire != null ? Number(emp[0].taux_horaire) : Number(poste[0].taux_horaire);
+  const taux = (await tauxApplicable(session.employeeId, creneau.site_id, posteId)) ?? Number(poste[0].taux_horaire);
   // Pause confirmee par le salarie, sinon celle prevue au planning.
   const pause = normaliserPause(pause_minutes ?? creneau.pause_minutes);
   const duree = calculerDureeHeures(heure_debut, heure_fin, pause);

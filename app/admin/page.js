@@ -328,6 +328,10 @@ export default function AdminPage() {
   const [ajoutEnCours, setAjoutEnCours] = useState(false);
   const [codeReset, setCodeReset] = useState({});
   const [tauxEdit, setTauxEdit] = useState({});
+  // Date a partir de laquelle une correction de taux reajuste les vacations
+  // deja enregistrees (par defaut : 1er jour du mois affiche).
+  const [depuisReajust, setDepuisReajust] = useState('');
+  const [tauxSiteEdit, setTauxSiteEdit] = useState({});
   const [nomEdit, setNomEdit] = useState({});
   const [prenomEdit, setPrenomEdit] = useState({});
   const [editionOuverte, setEditionOuverte] = useState(null);
@@ -594,12 +598,42 @@ export default function AdminPage() {
     // Champ vide envoye explicitement => efface le taux personnel (le
     // poste refait foi). Sinon on envoie le nombre saisi.
     const tauxHoraire = valeurBrute === undefined || valeurBrute === '' ? null : valeurBrute;
-    await fetch(`/api/admin/employees/${id}`, {
+    const res = await fetch(`/api/admin/employees/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tauxHoraire })
+      body: JSON.stringify({ tauxHoraire, recalculerDepuis: depuisReajust || `${mois}-01` })
     });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setEmpMessage({ type: 'error', texte: d.erreur || 'Taux non enregistre.' });
+      return;
+    }
+    setEmpMessage({ type: 'success', texte: `Taux enregistre : ${d.reajustees || 0} vacation(s) reajustee(s).` });
     setTauxEdit((c) => ({ ...c, [id]: undefined }));
+    chargerTout();
+  }
+
+  // Taux du salarie sur un site (null = retirer) + reajustement des
+  // vacations deja faites sur ce site depuis la date choisie.
+  async function enregistrerTauxSite(e, siteId, retirer) {
+    const cle = `${e.id}_${siteId}`;
+    const valeur = retirer ? null : tauxSiteEdit[cle] ?? (e.taux_sites || []).find((t) => t.site_id === siteId)?.taux ?? '';
+    const res = await fetch(`/api/admin/employees/${e.id}/taux-sites`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        site_id: siteId,
+        taux_horaire: valeur === '' ? null : valeur,
+        recalculer_depuis: depuisReajust || `${mois}-01`
+      })
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setEmpMessage({ type: 'error', texte: d.erreur || 'Taux non enregistre.' });
+      return;
+    }
+    setEmpMessage({ type: 'success', texte: `Taux enregistre : ${d.reajustees || 0} vacation(s) reajustee(s).` });
+    setTauxSiteEdit((c) => ({ ...c, [cle]: undefined }));
     chargerTout();
   }
 
@@ -762,7 +796,11 @@ export default function AdminPage() {
     const res = await fetch(`/api/admin/postes/${posteEdition.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nom: posteEdition.nom, taux_horaire: posteEdition.taux_horaire })
+      body: JSON.stringify({
+        nom: posteEdition.nom,
+        taux_horaire: posteEdition.taux_horaire,
+        recalculer_depuis: posteEdition.depuis || null
+      })
     });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -771,7 +809,9 @@ export default function AdminPage() {
     }
     setPosteMessage({
       type: 'success',
-      texte: 'Poste modifie. Un nouveau taux horaire s\'applique aux vacations saisies a partir de maintenant.'
+      texte: posteEdition.depuis
+        ? `Poste modifie : ${d.reajustees || 0} vacation(s) reajustee(s) au nouveau taux.`
+        : 'Poste modifie. Un nouveau taux horaire s\'applique aux vacations saisies a partir de maintenant.'
     });
     setPosteEdition(null);
     chargerTout();
@@ -1393,6 +1433,17 @@ export default function AdminPage() {
                               {formatEuros(e.taux_horaire)}/h perso
                             </span>
                           )}
+                          {(e.taux_sites || []).length > 0 && (
+                            <span
+                              className="pill pill-success"
+                              style={{ marginLeft: 8, textTransform: 'none', letterSpacing: 0 }}
+                              title={(e.taux_sites || [])
+                                .map((t) => `${sites.find((st) => st.id === t.site_id)?.nom || '?'} : ${formatEuros(t.taux)}/h`)
+                                .join(' | ')}
+                            >
+                              {e.taux_sites.length} taux par site
+                            </span>
+                          )}
                           {e.date_entree && (
                             <span className="pill pill-warning" style={{ marginLeft: 8 }}>
                               Entree {formatDateFr(e.date_entree)}
@@ -1414,6 +1465,13 @@ export default function AdminPage() {
                           style={{ width: 110 }}
                           value={tauxEdit[e.id] ?? (e.taux_horaire != null ? String(e.taux_horaire) : '')}
                           onChange={(ev) => setTauxEdit((c) => ({ ...c, [e.id]: ev.target.value }))}
+                        />
+                        <input
+                          type="date"
+                          title="Reajuster les vacations deja faites depuis le"
+                          style={{ width: 140 }}
+                          value={depuisReajust || `${mois}-01`}
+                          onChange={(ev) => setDepuisReajust(ev.target.value)}
                         />
                         <button className="btn btn-secondary btn-sm" onClick={() => enregistrerTauxPerso(e.id)}>
                           Appliquer le taux
@@ -1508,6 +1566,70 @@ export default function AdminPage() {
                         <button className="btn btn-primary btn-sm" disabled={affEnCours} onClick={() => enregistrerAffectations(e)}>
                           {affEnCours ? 'Enregistrement...' : 'Enregistrer les affectations'}
                         </button>
+
+                        <div style={{ fontWeight: 600, margin: '18px 0 4px' }}>Remuneration par site</div>
+                        <div className="small muted" style={{ marginBottom: 10 }}>
+                          Taux horaire de ce salarie sur un site precis (prioritaire sur son taux perso et sur le taux du poste). Une
+                          correction reajuste aussi le taux et le montant des vacations deja faites sur ce site depuis la date choisie.
+                        </div>
+                        <div className="field" style={{ maxWidth: 260 }}>
+                          <label>Reajuster les vacations depuis le</label>
+                          <input type="date" value={depuisReajust || `${mois}-01`} onChange={(ev) => setDepuisReajust(ev.target.value)} />
+                        </div>
+                        <div className="table-wrap" style={{ maxHeight: 300 }}>
+                          <table style={{ minWidth: 0 }}>
+                            <thead>
+                              <tr>
+                                <th>Site</th>
+                                <th>Taux sur ce site (EUR/h)</th>
+                                <th></th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sites
+                                .filter(
+                                  (st) =>
+                                    (affectation.sites.length === 0 ? st.actif !== false : affectation.sites.includes(st.id)) ||
+                                    (e.taux_sites || []).some((t) => t.site_id === st.id)
+                                )
+                                .map((st) => {
+                                  const actuel = (e.taux_sites || []).find((t) => t.site_id === st.id);
+                                  const cle = `${e.id}_${st.id}`;
+                                  return (
+                                    <tr key={st.id}>
+                                      <td>{st.nom}</td>
+                                      <td>
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          min="0"
+                                          style={{ width: 120 }}
+                                          placeholder={e.taux_horaire != null ? `${e.taux_horaire} (perso)` : 'Taux du poste'}
+                                          value={tauxSiteEdit[cle] ?? (actuel ? String(actuel.taux) : '')}
+                                          onChange={(ev) => setTauxSiteEdit((c) => ({ ...c, [cle]: ev.target.value }))}
+                                        />
+                                      </td>
+                                      <td style={{ textAlign: 'right' }}>
+                                        <button
+                                          type="button"
+                                          className="btn btn-secondary btn-sm"
+                                          disabled={tauxSiteEdit[cle] === undefined || tauxSiteEdit[cle] === ''}
+                                          onClick={() => enregistrerTauxSite(e, st.id, false)}
+                                        >
+                                          Appliquer
+                                        </button>{' '}
+                                        {actuel && (
+                                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => enregistrerTauxSite(e, st.id, true)}>
+                                            Retirer
+                                          </button>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
                     {fusionManuelle?.id === e.id && (
@@ -1986,6 +2108,14 @@ export default function AdminPage() {
                           required
                         />
                       </div>
+                      <div className="field" style={{ margin: 0, flex: 1, minWidth: 160 }}>
+                        <label>Reajuster les vacations depuis le</label>
+                        <input
+                          type="date"
+                          value={posteEdition.depuis || ''}
+                          onChange={(e) => setPosteEdition((x) => ({ ...x, depuis: e.target.value }))}
+                        />
+                      </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, alignSelf: 'flex-end' }}>
                       <button className="btn btn-primary btn-sm" type="submit">
@@ -2009,7 +2139,7 @@ export default function AdminPage() {
                       className="btn btn-secondary btn-sm"
                       onClick={() => {
                         setPosteMessage(null);
-                        setPosteEdition({ id: p.id, nom: p.nom, taux_horaire: String(p.taux_horaire ?? '') });
+                        setPosteEdition({ id: p.id, nom: p.nom, taux_horaire: String(p.taux_horaire ?? ''), depuis: `${mois}-01` });
                       }}
                     >
                       Modifier

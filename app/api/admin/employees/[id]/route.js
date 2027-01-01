@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { sql, ensureSchema } from '@/lib/db';
 import { requireAdminSession } from '@/lib/auth';
+import { recalculerVacations } from '@/lib/remuneration';
 
 // GET : fiche complete d'un salarie.
 export async function GET(request, { params }) {
@@ -28,6 +29,7 @@ export async function PATCH(request, { params }) {
   const body = await request.json();
   const { nom, prenom, actif, nouveauCode } = body;
 
+  let reajustees = 0;
   if (nom !== undefined) {
     await sql`UPDATE employees SET nom = ${nom.trim()} WHERE id = ${id};`;
   }
@@ -57,6 +59,9 @@ export async function PATCH(request, { params }) {
       }
       await sql`UPDATE employees SET taux_horaire = ${valeur} WHERE id = ${id};`;
     }
+    if (body.recalculerDepuis) {
+      reajustees = await recalculerVacations({ employeeId: Number(id), depuis: body.recalculerDepuis });
+    }
   }
 
   // Dates d'entree / de sortie du salarie dans la societe.
@@ -72,7 +77,7 @@ export async function PATCH(request, { params }) {
            to_char(date_sortie, 'YYYY-MM-DD') AS date_sortie
     FROM employees WHERE id = ${id};
   `;
-  return NextResponse.json({ employee: rows[0] });
+  return NextResponse.json({ employee: rows[0], reajustees });
 }
 
 // DELETE : supprime le salarie ET ses vacations (garder une trace ?

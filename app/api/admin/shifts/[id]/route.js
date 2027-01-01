@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { sql, ensureSchema, calculerDureeHeures } from '@/lib/db';
 import { requireAdminSession } from '@/lib/auth';
 import { normaliserPause } from '@/lib/pause';
+import { tauxApplicable } from '@/lib/remuneration';
 
 const HEURE_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -50,11 +51,11 @@ export async function PATCH(request, { params }) {
     const { rows: posteRows } = await sql`SELECT taux_horaire FROM postes WHERE id = ${posteId};`;
     if (posteRows.length === 0) return NextResponse.json({ erreur: 'Poste introuvable.' }, { status: 400 });
 
-    // Taux fige sur la vacation, recalcule seulement si le poste change.
+    // Taux fige sur la vacation, recalcule si le poste ou le site change
+    // (taux du salarie sur le site, sinon personnel, sinon du poste).
     let taux = Number(existant.taux_horaire);
-    if (posteId !== existant.poste_id) {
-      const { rows: emp } = await sql`SELECT taux_horaire FROM employees WHERE id = ${existant.employee_id};`;
-      taux = emp[0]?.taux_horaire != null ? Number(emp[0].taux_horaire) : Number(posteRows[0].taux_horaire);
+    if (posteId !== existant.poste_id || siteId !== existant.site_id) {
+      taux = (await tauxApplicable(existant.employee_id, siteId, posteId)) ?? Number(posteRows[0].taux_horaire);
     }
 
     const pause = body.pause_minutes !== undefined ? normaliserPause(body.pause_minutes) : Number(existant.pause_minutes) || 0;
