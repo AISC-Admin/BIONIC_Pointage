@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef, Fragment } from 'react';
+import { OPTIONS_PAUSE, libellePause } from '@/lib/pause';
 import { Brand, CompassRose } from './components/Brand';
 import { LANGUES, LOCALES, traduire, traduireErreur, pluriel } from './i18n';
 
@@ -31,7 +32,7 @@ function formatDate(iso, locale) {
 }
 
 function entreeVide() {
-  return { site_id: '', poste_id: '', heure_debut: '', heure_fin: '' };
+  return { site_id: '', poste_id: '', heure_debut: '', heure_fin: '', pause_minutes: 0 };
 }
 
 function chargerLangue() {
@@ -193,7 +194,8 @@ export default function EmployeePage() {
         body: JSON.stringify({
           heure_debut: pointage.heure_debut,
           heure_fin: pointage.heure_fin,
-          poste_id: pointage.poste_id || null
+          poste_id: pointage.poste_id || null,
+          pause_minutes: Number(pointage.pause_minutes) || 0
         })
       });
       const data = await res.json().catch(() => ({}));
@@ -460,6 +462,9 @@ export default function EmployeePage() {
                             <td>{p.poste || '—'}</td>
                             <td>
                               {p.heure_debut}&ndash;{p.heure_fin}
+                              {p.pause_minutes > 0 && (
+                                <span className="muted"> ({t('pauseLabel')} {libellePause(p.pause_minutes)})</span>
+                              )}
                               {p.shift_id &&
                                 (p.shift_heure_debut !== p.heure_debut || p.shift_heure_fin !== p.heure_fin) && (
                                   <> &rarr; {p.shift_heure_debut}&ndash;{p.shift_heure_fin}</>
@@ -482,7 +487,7 @@ export default function EmployeePage() {
                                   className="btn btn-primary btn-sm"
                                   onClick={() => {
                                     setMessagePlanning(null);
-                                    setPointage({ id: p.id, heure_debut: p.heure_debut, heure_fin: p.heure_fin, poste_id: p.poste_id || '' });
+                                    setPointage({ id: p.id, heure_debut: p.heure_debut, heure_fin: p.heure_fin, poste_id: p.poste_id || '', pause_minutes: Number(p.pause_minutes) || 0 });
                                   }}
                                 >
                                   {t('markDone')}
@@ -514,6 +519,19 @@ export default function EmployeePage() {
                                 onChange={(ev) => setPointage((x) => ({ ...x, heure_fin: ev.target.value }))}
                                 required
                               />
+                            </div>
+                            <div className="field">
+                              <label>{t('pauseLabel')}</label>
+                              <select
+                                value={pointage.pause_minutes}
+                                onChange={(ev) => setPointage((x) => ({ ...x, pause_minutes: Number(ev.target.value) }))}
+                              >
+                                {OPTIONS_PAUSE.map((m) => (
+                                  <option key={m} value={m}>
+                                    {m === 0 ? t('noPause') : libellePause(m)}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
                             {!p.poste_id && (
                               <div className="field">
@@ -655,6 +673,16 @@ export default function EmployeePage() {
                       required
                     />
                   </div>
+                  <div className="field">
+                    <label>{t('pauseLabel')}</label>
+                    <select value={entree.pause_minutes} onChange={(e) => majEntree(index, 'pause_minutes', Number(e.target.value))}>
+                      {OPTIONS_PAUSE.map((m) => (
+                        <option key={m} value={m}>
+                          {m === 0 ? t('noPause') : libellePause(m)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
             ))}
@@ -687,6 +715,7 @@ export default function EmployeePage() {
                     <div className="list-row-sub">
                       {v.poste} &middot; {v.heure_debut}&ndash;{v.heure_fin} &middot;{' '}
                       {Number(v.duree_heures).toFixed(2)} h
+                      {v.pause_minutes > 0 && ` (${t('pauseLabel')} ${libellePause(v.pause_minutes)})`}
                       {v.modifie_par_manager && (
                         <span className="pill pill-danger" style={{ marginLeft: 8 }}>
                           {t('modifiedByManager')}

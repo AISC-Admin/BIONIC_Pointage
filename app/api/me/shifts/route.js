@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema, calculerDureeHeures } from '@/lib/db';
+import { normaliserPause } from '@/lib/pause';
 import { requireEmployeeSession } from '@/lib/auth';
 import { sitesAutorises, postesAutorises } from '@/lib/affectations';
 
@@ -15,7 +16,7 @@ export async function GET(request) {
   const mois = searchParams.get('mois') || new Date().toISOString().slice(0, 7);
 
   const { rows } = await sql`
-    SELECT s.id, s.shift_date, s.heure_debut, s.heure_fin, s.duree_heures,
+    SELECT s.id, s.shift_date, s.heure_debut, s.heure_fin, s.duree_heures, s.pause_minutes,
            s.taux_horaire, s.montant, s.valide, s.modifie_par_manager,
            st.nom AS site, po.nom AS poste
     FROM shifts s
@@ -98,16 +99,17 @@ export async function POST(request) {
       return NextResponse.json({ erreur: 'Poste invalide.', code: 'invalid_poste' }, { status: 400 });
     }
     const tauxHoraire = tauxPersonnel != null ? tauxPersonnel : Number(posteRows[0].taux_horaire);
-    const dureeHeures = calculerDureeHeures(heure_debut, heure_fin);
+    const pause = normaliserPause(entree.pause_minutes);
+    const dureeHeures = calculerDureeHeures(heure_debut, heure_fin, pause);
     const montant = Math.round(dureeHeures * tauxHoraire * 100) / 100;
 
     const { rows } = await sql`
       INSERT INTO shifts
         (employee_id, site_id, poste_id, shift_date, heure_debut, heure_fin,
-         duree_heures, taux_horaire, montant)
+         pause_minutes, duree_heures, taux_horaire, montant)
       VALUES
         (${session.employeeId}, ${site_id}, ${poste_id}, ${date}, ${heure_debut}, ${heure_fin},
-         ${dureeHeures}, ${tauxHoraire}, ${montant})
+         ${pause}, ${dureeHeures}, ${tauxHoraire}, ${montant})
       RETURNING id;
     `;
     crees.push(rows[0].id);

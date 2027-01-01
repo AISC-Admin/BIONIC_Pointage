@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Brand } from '../components/Brand';
+import { libellePause } from '@/lib/pause';
 import TraducteurAdmin, { useLangueAdmin, SelecteurLangueAdmin } from '../components/TraducteurAdmin';
 
 // Portail client : profils de la base salaries ouverts a ce compte
@@ -264,6 +265,7 @@ export default function PortailClient() {
                           {donnees.sites.length > 1 && <th>Site</th>}
                           <th>Debut</th>
                           <th>Fin</th>
+                          <th>Pause</th>
                           <th style={{ textAlign: 'right' }}>Heures</th>
                           <th>Statut</th>
                           <th></th>
@@ -281,6 +283,7 @@ export default function PortailClient() {
                             {donnees.sites.length > 1 && <td data-no-translate="">{v.site}</td>}
                             <td>{v.heure_debut}</td>
                             <td>{v.heure_fin}</td>
+                            <td>{v.pause_minutes > 0 ? libellePause(v.pause_minutes) : '—'}</td>
                             <td style={{ textAlign: 'right' }}>{formatHeures(v.heures)}</td>
                             <td style={{ whiteSpace: 'nowrap' }}>
                               <span className={`pill ${v.valide ? 'pill-success' : 'pill-warning'}`}>{v.valide ? 'Validee' : 'En attente'}</span>
@@ -307,7 +310,7 @@ export default function PortailClient() {
                           </tr>
                           {(v.signalements.length > 0 || signaler?.shift_id === v.id) && (
                             <tr>
-                              <td colSpan={donnees.sites.length > 1 ? 9 : 8} style={{ background: 'var(--surface-2)', whiteSpace: 'normal' }}>
+                              <td colSpan={donnees.sites.length > 1 ? 10 : 9} style={{ background: 'var(--surface-2)', whiteSpace: 'normal' }}>
                                 {v.signalements.map((sg) => (
                                   <div key={sg.id} className="small" style={{ marginBottom: 6 }}>
                                     <span className={`pill ${sg.statut === 'ouvert' ? 'pill-warning' : 'pill-success'}`}>

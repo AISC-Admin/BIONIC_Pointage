@@ -22,7 +22,7 @@ export async function GET(request) {
   const { rows } = mois
     ? await sql`
         SELECT s.employee_id, e.nom, e.prenom, s.shift_date, s.heure_debut, s.heure_fin,
-               s.duree_heures, s.taux_horaire, s.montant, s.valide,
+               s.pause_minutes, s.duree_heures, s.taux_horaire, s.montant, s.valide,
                st.nom AS site, po.nom AS poste
         FROM shifts s
         JOIN employees e ON e.id = s.employee_id
@@ -33,7 +33,7 @@ export async function GET(request) {
       `
     : await sql`
         SELECT s.employee_id, e.nom, e.prenom, s.shift_date, s.heure_debut, s.heure_fin,
-               s.duree_heures, s.taux_horaire, s.montant, s.valide,
+               s.pause_minutes, s.duree_heures, s.taux_horaire, s.montant, s.valide,
                st.nom AS site, po.nom AS poste
         FROM shifts s
         JOIN employees e ON e.id = s.employee_id

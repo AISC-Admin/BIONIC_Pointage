@@ -10,6 +10,7 @@ import GaleriePhotos from '../components/GaleriePhotos';
 import DocumentsSalarie from '../components/DocumentsSalarie';
 import TraducteurAdmin, { useLangueAdmin, SelecteurLangueAdmin } from '../components/TraducteurAdmin';
 import { POSTES_BOOK, estPosteBook } from '@/lib/postesBook';
+import { OPTIONS_PAUSE, libellePause } from '@/lib/pause';
 import { cleNom } from '@/lib/nomSalarie';
 import { JOURS_SEMAINE, datesRecurrentes, bornesMois } from '@/lib/planningRecurrence';
 
@@ -70,6 +71,7 @@ function heuresPlanifiees(entrees) {
     const [h2, m2] = p.heure_fin.split(':').map(Number);
     let minutes = h2 * 60 + m2 - (h1 * 60 + m1);
     if (minutes <= 0) minutes += 24 * 60;
+    minutes = Math.max(0, minutes - (Number(p.pause_minutes) || 0));
     total += minutes / 60;
   }
   return Math.round(total * 100) / 100;
@@ -85,6 +87,7 @@ function planEntreeVide(mois) {
     poste_id: '',
     heure_debut: '',
     heure_fin: '',
+    pause_minutes: 0,
     note: '',
     type: 'travail',
     recurrence: 'unique',
@@ -260,6 +263,7 @@ export default function AdminPage() {
   const [heureDebutEdit, setHeureDebutEdit] = useState('');
   const [heureFinEdit, setHeureFinEdit] = useState('');
   const [dateEdit, setDateEdit] = useState('');
+  const [pauseEdit, setPauseEdit] = useState(0);
   const [siteEdit, setSiteEdit] = useState('');
   const [posteEdit, setPosteEdit] = useState('');
   const [modifVacationEnCours, setModifVacationEnCours] = useState(false);
@@ -270,6 +274,7 @@ export default function AdminPage() {
     setHeureDebutEdit(v.heure_debut);
     setHeureFinEdit(v.heure_fin);
     setDateEdit(v.date_iso || '');
+    setPauseEdit(Number(v.pause_minutes) || 0);
     setSiteEdit(String(v.site_id || ''));
     setPosteEdit(String(v.poste_id || ''));
     setErreurModifVacation('');
@@ -291,6 +296,7 @@ export default function AdminPage() {
           heure_debut: heureDebutEdit,
           heure_fin: heureFinEdit,
           shift_date: dateEdit || undefined,
+          pause_minutes: pauseEdit,
           site_id: siteEdit ? Number(siteEdit) : undefined,
           poste_id: posteEdit ? Number(posteEdit) : undefined
         })
@@ -851,6 +857,7 @@ export default function AdminPage() {
           posteId: pe.type === 'repos' ? null : pe.poste_id || null,
           heureDebut: pe.type === 'repos' ? null : pe.heure_debut,
           heureFin: pe.type === 'repos' ? null : pe.heure_fin,
+          pauseMinutes: pe.type === 'repos' ? 0 : Number(pe.pause_minutes) || 0,
           note: pe.note
         });
       }
@@ -1138,6 +1145,11 @@ export default function AdminPage() {
                         </div>
                         <div className="list-row-sub">
                           {v.site} &middot; {v.poste} &middot; {v.heure_debut}&ndash;{v.heure_fin} &middot;{' '}
+                          {v.pause_minutes > 0 && (
+                            <>
+                              <span>pause</span> {libellePause(v.pause_minutes)} &middot;{' '}
+                            </>
+                          )}
                           {Number(v.duree_heures).toFixed(2)} h
                         </div>
                       </div>
@@ -1231,6 +1243,16 @@ export default function AdminPage() {
                           <div className="field" style={{ marginBottom: 0 }}>
                             <label>Fin</label>
                             <input type="time" value={heureFinEdit} onChange={(e) => setHeureFinEdit(e.target.value)} />
+                          </div>
+                          <div className="field" style={{ marginBottom: 0 }}>
+                            <label>Pause</label>
+                            <select value={pauseEdit} onChange={(e) => setPauseEdit(Number(e.target.value))}>
+                              {OPTIONS_PAUSE.map((m) => (
+                                <option key={m} value={m}>
+                                  {m === 0 ? 'Aucune' : libellePause(m)}
+                                </option>
+                              ))}
+                            </select>
                           </div>
                           <button
                             className="btn btn-primary btn-sm"
@@ -2222,6 +2244,16 @@ export default function AdminPage() {
                               required
                             />
                           </div>
+                          <div className="field">
+                            <label>Pause</label>
+                            <select value={pe.pause_minutes} onChange={(ev) => majPlanEntree(index, 'pause_minutes', Number(ev.target.value))}>
+                              {OPTIONS_PAUSE.map((m) => (
+                                <option key={m} value={m}>
+                                  {m === 0 ? 'Aucune' : libellePause(m)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                         </>
                       )}
                       <div className="field">
@@ -2295,6 +2327,11 @@ export default function AdminPage() {
                                 <>
                                   {p.poste && `${p.poste} · `}
                                   {p.heure_debut}&ndash;{p.heure_fin}
+                                  {p.pause_minutes > 0 && (
+                                    <>
+                                      {' '}&middot; <span>pause</span> {libellePause(p.pause_minutes)}
+                                    </>
+                                  )}
                                   {p.note && ` · ${p.note}`}
                                   {p.shift_id && (
                                     <>

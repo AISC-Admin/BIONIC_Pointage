@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
 import { requireAdminSession } from '@/lib/auth';
+import { normaliserPause } from '@/lib/pause';
 
 // GET /api/admin/planning?mois=YYYY-MM
 // Liste tout le planning envoye pour ce mois, tous salaries confondus.
@@ -15,7 +16,7 @@ export async function GET(request) {
   const { rows } = await sql`
     SELECT p.id, p.employee_id, e.nom, e.prenom,
            to_char(p.planning_date, 'YYYY-MM-DD') AS planning_date,
-           p.heure_debut, p.heure_fin, p.note, p.type, p.shift_id,
+           p.heure_debut, p.heure_fin, p.pause_minutes, p.note, p.type, p.shift_id,
            sh.heure_debut AS shift_heure_debut, sh.heure_fin AS shift_heure_fin,
            st.nom AS site, po.nom AS poste
     FROM planning_entries p
@@ -75,6 +76,7 @@ export async function POST(request) {
       posteId: repos || !posteId ? null : Number(posteId),
       heureDebut: repos ? null : heureDebut,
       heureFin: repos ? null : heureFin,
+      pause: repos ? 0 : normaliserPause(entree.pauseMinutes),
       note: note ? String(note).slice(0, 300) : null
     });
   }
@@ -84,8 +86,8 @@ export async function POST(request) {
   let creees = 0;
   for (const employeeId of employeeIds) {
     const { rows } = await sql`
-      INSERT INTO planning_entries (employee_id, planning_date, type, site_id, poste_id, heure_debut, heure_fin, note)
-      SELECT ${Number(employeeId)}, d::date, t, s, p, hd, hf, n
+      INSERT INTO planning_entries (employee_id, planning_date, type, site_id, poste_id, heure_debut, heure_fin, pause_minutes, note)
+      SELECT ${Number(employeeId)}, d::date, t, s, p, hd, hf, pm, n
       FROM unnest(
         ${lignes.map((l) => l.date)}::text[],
         ${lignes.map((l) => l.type)}::text[],
@@ -93,8 +95,9 @@ export async function POST(request) {
         ${lignes.map((l) => l.posteId)}::int[],
         ${lignes.map((l) => l.heureDebut)}::text[],
         ${lignes.map((l) => l.heureFin)}::text[],
+        ${lignes.map((l) => l.pause)}::int[],
         ${lignes.map((l) => l.note)}::text[]
-      ) AS x(d, t, s, p, hd, hf, n)
+      ) AS x(d, t, s, p, hd, hf, pm, n)
       RETURNING id;
     `;
     creees += rows.length;

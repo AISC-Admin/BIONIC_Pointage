@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema, calculerDureeHeures } from '@/lib/db';
 import { requireAdminSession } from '@/lib/auth';
+import { normaliserPause } from '@/lib/pause';
 
 const HEURE_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -21,11 +22,11 @@ export async function PATCH(request, { params }) {
   const { id } = await params;
   const body = await request.json();
 
-  const champsVacation = ['heure_debut', 'heure_fin', 'shift_date', 'site_id', 'poste_id'];
+  const champsVacation = ['heure_debut', 'heure_fin', 'shift_date', 'site_id', 'poste_id', 'pause_minutes'];
   if (champsVacation.some((c) => body[c] !== undefined)) {
     const { rows } = await sql`
       SELECT employee_id, heure_debut, heure_fin, to_char(shift_date, 'YYYY-MM-DD') AS shift_date,
-             site_id, poste_id, taux_horaire
+             site_id, poste_id, taux_horaire, pause_minutes
       FROM shifts WHERE id = ${id} LIMIT 1;
     `;
     if (rows.length === 0) {
@@ -56,7 +57,8 @@ export async function PATCH(request, { params }) {
       taux = emp[0]?.taux_horaire != null ? Number(emp[0].taux_horaire) : Number(posteRows[0].taux_horaire);
     }
 
-    const dureeHeures = calculerDureeHeures(heureDebut, heureFin);
+    const pause = body.pause_minutes !== undefined ? normaliserPause(body.pause_minutes) : Number(existant.pause_minutes) || 0;
+    const dureeHeures = calculerDureeHeures(heureDebut, heureFin, pause);
     const montant = Math.round(dureeHeures * taux * 100) / 100;
 
     await sql`
@@ -66,6 +68,7 @@ export async function PATCH(request, { params }) {
           shift_date = ${date},
           site_id = ${siteId},
           poste_id = ${posteId},
+          pause_minutes = ${pause},
           taux_horaire = ${taux},
           duree_heures = ${dureeHeures},
           montant = ${montant},

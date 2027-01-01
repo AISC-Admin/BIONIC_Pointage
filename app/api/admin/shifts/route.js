@@ -17,7 +17,7 @@ export async function GET(request) {
 
   const { rows } = await sql`
     SELECT s.id, s.employee_id, e.nom, e.prenom, s.shift_date, to_char(s.shift_date, 'YYYY-MM-DD') AS date_iso,
-           s.site_id, s.poste_id, s.heure_debut, s.heure_fin,
+           s.site_id, s.poste_id, s.heure_debut, s.heure_fin, s.pause_minutes,
            s.duree_heures, s.taux_horaire, s.montant, s.valide, s.modifie_par_manager,
            st.nom AS site, po.nom AS poste,
            (SELECT COUNT(*)::int FROM signalements_clients sg WHERE sg.shift_id = s.id AND sg.statut = 'ouvert') AS alertes_client,
