@@ -259,6 +259,9 @@ export default function AdminPage() {
   const [editionVacation, setEditionVacation] = useState(null);
   const [heureDebutEdit, setHeureDebutEdit] = useState('');
   const [heureFinEdit, setHeureFinEdit] = useState('');
+  const [dateEdit, setDateEdit] = useState('');
+  const [siteEdit, setSiteEdit] = useState('');
+  const [posteEdit, setPosteEdit] = useState('');
   const [modifVacationEnCours, setModifVacationEnCours] = useState(false);
   const [erreurModifVacation, setErreurModifVacation] = useState('');
 
@@ -266,6 +269,9 @@ export default function AdminPage() {
     setEditionVacation(v.id);
     setHeureDebutEdit(v.heure_debut);
     setHeureFinEdit(v.heure_fin);
+    setDateEdit(v.date_iso || '');
+    setSiteEdit(String(v.site_id || ''));
+    setPosteEdit(String(v.poste_id || ''));
     setErreurModifVacation('');
   }
 
@@ -281,7 +287,13 @@ export default function AdminPage() {
       const res = await fetch(`/api/admin/shifts/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ heure_debut: heureDebutEdit, heure_fin: heureFinEdit })
+        body: JSON.stringify({
+          heure_debut: heureDebutEdit,
+          heure_fin: heureFinEdit,
+          shift_date: dateEdit || undefined,
+          site_id: siteEdit ? Number(siteEdit) : undefined,
+          poste_id: posteEdit ? Number(posteEdit) : undefined
+        })
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -1180,6 +1192,34 @@ export default function AdminPage() {
                             flexWrap: 'wrap'
                           }}
                         >
+                          <div className="field" style={{ marginBottom: 0 }}>
+                            <label>Date</label>
+                            <input type="date" value={dateEdit} onChange={(e) => setDateEdit(e.target.value)} />
+                          </div>
+                          <div className="field" style={{ marginBottom: 0 }}>
+                            <label>Site</label>
+                            <select value={siteEdit} onChange={(e) => setSiteEdit(e.target.value)}>
+                              {sites
+                                .filter((st) => st.actif !== false || String(st.id) === String(v.site_id))
+                                .map((st) => (
+                                  <option key={st.id} value={st.id}>
+                                    {st.nom}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                          <div className="field" style={{ marginBottom: 0 }}>
+                            <label>Poste</label>
+                            <select value={posteEdit} onChange={(e) => setPosteEdit(e.target.value)}>
+                              {postes
+                                .filter((po) => po.actif !== false || String(po.id) === String(v.poste_id))
+                                .map((po) => (
+                                  <option key={po.id} value={po.id}>
+                                    {po.nom}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
                           <div className="field" style={{ marginBottom: 0 }}>
                             <label>Debut</label>
                             <input
